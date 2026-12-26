@@ -1,0 +1,19 @@
+{
+    "domain": "smb_storage",
+    "name": "SMB Storage",
+    "after_dependencies": [
+        "backup"
+    ],
+    "codeowners": [
+        "@chriss158"
+    ],
+    "dependencies": [],
+    "documentation": "https://github.com/chriss158/smb-storage",
+    "integration_type": "service",
+    "issue_tracker": "https://github.com/chriss158/smb-storage/issues",
+    "iot_class": "local_polling",
+    "requirements": [
+        "smbprotocol==1.18.0"
+    ],
+    "version": "0.1.0"
+}
