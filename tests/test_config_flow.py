@@ -1,7 +1,9 @@
 # pyright: reportTypedDictNotRequiredAccess=false
 """Tests for the SMB Storage config flow."""
 
+from collections.abc import Generator
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.config_entries import SOURCE_USER, ConfigFlowResult
@@ -9,6 +11,13 @@ from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PASSWORD, CONF_USERNAM
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
+from custom_components.smb_storage.client import (
+    CannotConnect,
+    InvalidAuth,
+    PathNotFound,
+    SMBStorageClient,
+    SMBStorageError,
+)
 from custom_components.smb_storage.config_flow import normalize_mac
 from custom_components.smb_storage.const import CONF_FOLDER, CONF_SHARE, DOMAIN
 
@@ -19,6 +28,13 @@ USER_INPUT = {
     CONF_PASSWORD: "test-password",
     CONF_SHARE: "backup",
 }
+
+
+@pytest.fixture(autouse=True)
+def mock_check() -> Generator[MagicMock]:
+    """Replace the connection check, it succeeds unless a test changes that."""
+    with patch.object(SMBStorageClient, "check", autospec=True) as check:
+        yield check
 
 
 async def submit_form(
@@ -58,13 +74,64 @@ async def test_create_entry_without_optional_fields(hass: HomeAssistant) -> None
     assert result["data"] == {**USER_INPUT, CONF_FOLDER: ""}
 
 
-async def test_invalid_mac_can_be_corrected(hass: HomeAssistant) -> None:
+async def test_connection_is_checked_with_user_input(
+    hass: HomeAssistant, mock_check: MagicMock
+) -> None:
+    """The connection is tested with exactly the values from the form."""
+    await submit_form(hass, {**USER_INPUT, CONF_FOLDER: "ha"})
+
+    mock_check.assert_called_once_with(
+        SMBStorageClient(
+            host="nas.example",
+            username="backup-user",
+            password="test-password",
+            share="backup",
+            folder="ha",
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("exception", "error"),
+    [
+        (CannotConnect, "cannot_connect"),
+        (InvalidAuth, "invalid_auth"),
+        (PathNotFound, "path_not_found"),
+        (SMBStorageError, "unknown"),
+    ],
+)
+async def test_connection_error_can_be_corrected(
+    hass: HomeAssistant,
+    mock_check: MagicMock,
+    exception: type[SMBStorageError],
+    error: str,
+) -> None:
+    """Every connection error has its own message and the user can try again."""
+    mock_check.side_effect = exception
+    result = await submit_form(hass, USER_INPUT)
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": error}
+    assert not hass.config_entries.async_entries(DOMAIN)
+
+    mock_check.side_effect = None
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], USER_INPUT
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_invalid_mac_can_be_corrected(
+    hass: HomeAssistant, mock_check: MagicMock
+) -> None:
     """An invalid MAC address shows an error and the user can try again."""
     result = await submit_form(hass, {**USER_INPUT, CONF_MAC: "invalid"})
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_MAC: "invalid_mac"}
     assert not hass.config_entries.async_entries(DOMAIN)
+    mock_check.assert_not_called()
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**USER_INPUT, CONF_MAC: "aa:bb:cc:dd:ee:ff"}

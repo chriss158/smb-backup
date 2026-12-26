@@ -13,6 +13,13 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
+from .client import (
+    CannotConnect,
+    InvalidAuth,
+    PathNotFound,
+    SMBStorageClient,
+    SMBStorageError,
+)
 from .const import (
     CONF_FOLDER,
     CONF_SHARE,
@@ -63,11 +70,7 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
                 }
             )
 
-            if mac := user_input.get(CONF_MAC):
-                try:
-                    user_input[CONF_MAC] = normalize_mac(mac)
-                except ValueError:
-                    errors[CONF_MAC] = "invalid_mac"
+            errors = await self._async_validate(user_input)
 
             if not errors:
                 share = user_input[CONF_SHARE]
@@ -78,8 +81,38 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
                     title=f"{location}@{user_input[CONF_HOST]}",
                     data=user_input,
                 )
+
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(DATA_SCHEMA, user_input),
             errors=errors,
         )
+
+    async def _async_validate(self, user_input: dict[str, Any]) -> dict[str, str]:
+        """Normalize the MAC address, test the connection and return errors."""
+        if mac := user_input.get(CONF_MAC):
+            try:
+                user_input[CONF_MAC] = normalize_mac(mac)
+            except ValueError:
+                return {CONF_MAC: "invalid_mac"}
+
+        client = SMBStorageClient(
+            host=user_input[CONF_HOST],
+            username=user_input[CONF_USERNAME],
+            password=user_input[CONF_PASSWORD],
+            share=user_input[CONF_SHARE],
+            folder=user_input[CONF_FOLDER],
+        )
+        try:
+            await self.hass.async_add_executor_job(client.check)
+        except CannotConnect:
+            return {"base": "cannot_connect"}
+        except InvalidAuth:
+            return {"base": "invalid_auth"}
+        except PathNotFound:
+            return {"base": "path_not_found"}
+        except SMBStorageError:
+            LOGGER.exception("Unexpected error while testing the connection")
+            return {"base": "unknown"}
+
+        return {}

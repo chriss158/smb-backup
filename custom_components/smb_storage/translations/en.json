@@ -4,7 +4,11 @@
       "already_configured": "This folder on this share is already configured."
     },
     "error": {
-      "invalid_mac": "Enter a valid MAC address, for example aa:bb:cc:dd:ee:ff."
+      "cannot_connect": "The server could not be reached. Check the host and make sure the server is running.",
+      "invalid_auth": "The server rejected the username or password.",
+      "invalid_mac": "Enter a valid MAC address, for example aa:bb:cc:dd:ee:ff.",
+      "path_not_found": "The share or folder does not exist on the server.",
+      "unknown": "The server reported an unexpected error. Check the logs for details."
     },
     "step": {
       "user": {
