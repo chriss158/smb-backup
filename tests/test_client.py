@@ -26,7 +26,7 @@ from custom_components.smb_storage.client import (
     CHUNK_SIZE,
     CannotConnect,
     InvalidAuth,
-    ShareNotFound,
+    PathNotFound,
     SMBStorageClient,
     SMBStorageError,
 )
@@ -108,11 +108,11 @@ class FailingSource:
         (LogonFailure(), InvalidAuth),  # pyright: ignore[reportCallIssue]
         (
             SMBOSError(NtStatus.STATUS_BAD_NETWORK_NAME, r"\\nas.example\backup"),
-            ShareNotFound,
+            PathNotFound,
         ),
         (
             SMBOSError(NtStatus.STATUS_NOT_FOUND, r"\\nas.example\backup"),
-            ShareNotFound,
+            PathNotFound,
         ),
         (
             SMBOSError(NtStatus.STATUS_DISK_FULL, r"\\nas.example\backup"),
@@ -155,6 +155,16 @@ def test_check_lists_configured_folder(folder: str, path: str) -> None:
     assert listdir.call_args.args == (path,)
 
 
+def test_list_files_ignores_partial_uploads() -> None:
+    """Files of an aborted upload are not listed."""
+    with (
+        patch("smbclient.register_session"),
+        patch("smbclient.reset_connection_cache"),
+        patch("smbclient.listdir", return_value=["a.tar", "b.tar.partial"]),
+    ):
+        assert CLIENT.list_files() == ["a.tar"]
+
+
 def test_password_is_not_in_repr() -> None:
     """The password must not end up in logs."""
     assert "test-password" not in repr(CLIENT)
@@ -176,7 +186,7 @@ def test_live_missing_share_or_folder(
     live_client: SMBStorageClient, share: str, folder: str
 ) -> None:
     """A missing share and a missing folder are both reported."""
-    with pytest.raises(ShareNotFound):
+    with pytest.raises(PathNotFound):
         replace(live_client, share=share, folder=folder).check()
 
 
@@ -212,3 +222,35 @@ def test_live_failed_upload_keeps_existing_file(live_folder: SMBStorageClient) -
         live_folder.upload("backup.tar", FailingSource())
 
     assert read_files(live_folder) == {"backup.tar": b"old"}
+
+
+@pytest.mark.parametrize("size", [0, 10, CHUNK_SIZE * 2 + 1])
+def test_live_download(live_folder: SMBStorageClient, size: int) -> None:
+    """A downloaded file is identical to the uploaded one."""
+    data = os.urandom(size)
+    live_folder.upload("backup.tar", io.BytesIO(data))
+    target = io.BytesIO()
+
+    live_folder.download("backup.tar", target)
+
+    assert target.getvalue() == data
+
+
+def test_live_list_and_delete(live_folder: SMBStorageClient) -> None:
+    """Only the given file is deleted."""
+    assert live_folder.list_files() == []
+    live_folder.upload("a.tar", io.BytesIO(b"a"))
+    live_folder.upload("b.tar", io.BytesIO(b"b"))
+    assert sorted(live_folder.list_files()) == ["a.tar", "b.tar"]
+
+    live_folder.delete("a.tar")
+
+    assert live_folder.list_files() == ["b.tar"]
+
+
+def test_live_missing_file(live_folder: SMBStorageClient) -> None:
+    """Deleting or downloading a missing file is reported."""
+    with pytest.raises(PathNotFound):
+        live_folder.delete("missing.tar")
+    with pytest.raises(PathNotFound):
+        live_folder.download("missing.tar", io.BytesIO())

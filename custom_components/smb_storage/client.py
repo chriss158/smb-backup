@@ -27,6 +27,14 @@ class Readable(Protocol):
         ...
 
 
+class Writable(Protocol):
+    """Anything that can be written to in blocks."""
+
+    def write(self, data: bytes, /) -> int:
+        """Write data and return the number of bytes written."""
+        ...
+
+
 class SMBStorageError(Exception):
     """Base class for all client errors."""
 
@@ -35,8 +43,8 @@ class CannotConnect(SMBStorageError):
     """The server is not reachable."""
 
 
-class ShareNotFound(SMBStorageError):
-    """The specified share does not exist."""
+class PathNotFound(SMBStorageError):
+    """The share, folder or file does not exist."""
 
 
 class InvalidAuth(SMBStorageError):
@@ -84,7 +92,7 @@ class SMBStorageClient:
                 exc.errno == errno.ENOENT
                 or exc.ntstatus == NtStatus.STATUS_BAD_NETWORK_NAME
             ):
-                raise ShareNotFound(str(exc)) from exc
+                raise PathNotFound(str(exc)) from exc
             raise SMBStorageError(str(exc)) from exc
         except SMBConnectionClosed as exc:
             raise CannotConnect(str(exc)) from exc
@@ -114,3 +122,22 @@ class SMBStorageClient:
                 with suppress(Exception):
                     smbclient.remove(partial, **options)
                 raise
+
+    def list_files(self) -> list[str]:
+        """Return the names of all complete files in the folder."""
+        with self._connect() as options:
+            names = smbclient.listdir(self._root, **options)
+        return [name for name in names if not name.endswith(".partial")]
+
+    def delete(self, name: str) -> None:
+        """Delete a file."""
+        with self._connect() as options:
+            smbclient.remove(rf"{self._root}\{name}", **options)
+
+    def download(self, name: str, target: Writable) -> None:
+        """Write the contents of a file to target."""
+        with (
+            self._connect() as options,
+            smbclient.open_file(rf"{self._root}\{name}", "rb", **options) as file,
+        ):
+            shutil.copyfileobj(file, target, CHUNK_SIZE)
