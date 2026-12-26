@@ -1,0 +1,32 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Dieser Ordner auf dieser Freigabe ist bereits eingerichtet."
+    },
+    "error": {
+      "invalid_mac": "Gib eine gültige MAC-Adresse ein, zum Beispiel aa:bb:cc:dd:ee:ff."
+    },
+    "step": {
+      "user": {
+        "title": "Mit einer SMB-Freigabe verbinden",
+        "description": "Gib die Daten der SMB-Freigabe ein, auf der Home Assistant seine Backups speichern soll.",
+        "data": {
+          "host": "Host",
+          "username": "Benutzername",
+          "password": "Passwort",
+          "share": "Freigabe",
+          "folder": "Ordner",
+          "mac": "MAC-Adresse"
+        },
+        "data_description": {
+          "host": "Hostname oder IP-Adresse des Servers.",
+          "username": "Empfohlen ist ein eigener Benutzer, der nur auf die Backup-Freigabe zugreifen darf.",
+          "password": "Passwort dieses Benutzers auf dem Server.",
+          "share": "Name der Freigabe, ohne Servernamen und Schrägstriche.",
+          "folder": "Ordner innerhalb der Freigabe. Leer lassen, um Backups direkt in der Freigabe zu speichern.",
+          "mac": "Nur nötig, um den Server per Wake-on-LAN zu wecken. Leer lassen, wenn der Server immer läuft."
+        }
+      }
+    }
+  }
+}

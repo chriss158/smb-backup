@@ -1,0 +1,32 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This folder on this share is already configured."
+    },
+    "error": {
+      "invalid_mac": "Enter a valid MAC address, for example aa:bb:cc:dd:ee:ff."
+    },
+    "step": {
+      "user": {
+        "title": "Connect to an SMB share",
+        "description": "Enter the details of the SMB share where Home Assistant should store its backups.",
+        "data": {
+          "host": "Host",
+          "username": "Username",
+          "password": "Password",
+          "share": "Share",
+          "folder": "Folder",
+          "mac": "MAC address"
+        },
+        "data_description": {
+          "host": "Hostname or IP address of the server.",
+          "username": "Use a separate user that can only access the backup share, if possible.",
+          "password": "Password of this user on the server.",
+          "share": "Name of the share, without the server name or slashes.",
+          "folder": "Folder inside the share. Leave empty to store backups directly in the share.",
+          "mac": "Only needed to wake the server with Wake-on-LAN. Leave empty if the server is always on."
+        }
+      }
+    }
+  }
+}
