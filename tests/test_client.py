@@ -1,19 +1,15 @@
 """Tests for the SMB client.
 
-The live tests need a local Samba server, see the live_client fixture.
+The live tests need a local Samba server, see live_client in conftest.py.
 They are skipped if it is not configured or not running.
 """
 
 import io
 import os
-import socket
-from collections.abc import Generator
 from dataclasses import replace
 from unittest.mock import patch
-from uuid import uuid4
 
 import pytest
-import smbclient
 from smbprotocol.exceptions import (
     LogonFailure,
     SMBConnectionClosed,
@@ -32,60 +28,14 @@ from custom_components.smb_storage.client import (
     SMBStorageError,
 )
 
+from .common import read_files
+
 CLIENT = SMBStorageClient(
     host="nas.example",
     username="backup-user",
     password="test-password",
     share="backup",
 )
-
-
-@pytest.fixture
-def live_client(socket_enabled: None) -> SMBStorageClient:
-    """Return a client for the local Samba server or skip the test."""
-    username = os.environ.get("SMB_TEST_USERNAME")
-    password = os.environ.get("SMB_TEST_PASSWORD")
-    port = int(os.environ.get("SMB_TEST_PORT", "14450"))
-    if not username or not password:
-        pytest.skip("SMB_TEST_USERNAME and SMB_TEST_PASSWORD are not set")
-
-    try:
-        socket.create_connection(("127.0.0.1", port), timeout=1).close()
-    except OSError:
-        pytest.skip(f"No Samba server on port {port}")
-
-    return SMBStorageClient(
-        host="127.0.0.1",
-        username=username,
-        password=password,
-        share="backup",
-        port=port,
-    )
-
-
-@pytest.fixture
-def live_folder(live_client: SMBStorageClient) -> Generator[SMBStorageClient]:
-    """Return a client for a new, empty folder that is deleted afterwards."""
-    client = replace(live_client, folder=f"test-{uuid4().hex}")
-    with client._connect() as options:
-        smbclient.mkdir(client._root, **options)
-    yield client
-    with client._connect() as options:
-        for name in smbclient.listdir(client._root, **options):
-            smbclient.remove(rf"{client._root}\{name}", **options)
-        smbclient.rmdir(client._root, **options)
-
-
-def read_files(client: SMBStorageClient) -> dict[str, bytes]:
-    """Return the names and contents of all files in the folder."""
-    files = {}
-    with client._connect() as options:
-        for name in smbclient.listdir(client._root, **options):
-            with smbclient.open_file(
-                rf"{client._root}\{name}", "rb", **options
-            ) as file:
-                files[name] = file.read()
-    return files
 
 
 class FailingSource:

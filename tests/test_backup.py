@@ -1,20 +1,52 @@
 """Tests for the backup agent."""
 
-from unittest.mock import MagicMock
+import asyncio
+import json
+import os
+from collections.abc import AsyncIterator, Generator
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from homeassistant.components.backup import async_get_manager
+import smbclient
+from homeassistant.components.backup import (
+    AgentBackup,
+    BackupAgent,
+    BackupAgentError,
+    async_get_manager,
+)
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from custom_components.smb_storage.backup import async_register_backup_agents_listener
+from custom_components.smb_storage.client import (
+    CHUNK_SIZE,
+    AccessDenied,
+    CannotConnect,
+    SMBStorageClient,
+)
 from custom_components.smb_storage.const import (
     CONF_FOLDER,
+    CONF_SHARE,
     DATA_BACKUP_AGENT_LISTENERS,
     DOMAIN,
 )
 
-from .common import ENTRY_DATA, setup_entry
+from .common import ENTRY_DATA, read_files, setup_entry
+
+BACKUP = AgentBackup(
+    addons=[],
+    backup_id="abc123",
+    database_included=True,
+    date="2026-12-27T03:00:00+01:00",
+    extra_metadata={},
+    folders=[],
+    homeassistant_included=True,
+    homeassistant_version="2026.10.4",
+    name='Before update: "core" 1/2?',
+    protected=False,
+    size=CHUNK_SIZE * 3,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +63,50 @@ def get_agents(hass: HomeAssistant) -> dict[str, str]:
         for agent_id, agent in async_get_manager(hass).backup_agents.items()
         if agent.domain == DOMAIN
     }
+
+
+async def setup_agent(
+    hass: HomeAssistant, client: SMBStorageClient | None = None
+) -> BackupAgent:
+    """Set up an entry, optionally for a live client, and return its agent."""
+    data = dict(ENTRY_DATA)
+    if client:
+        data = {
+            CONF_HOST: client.host,
+            CONF_USERNAME: client.username,
+            CONF_PASSWORD: client.password,
+            CONF_SHARE: client.share,
+            CONF_FOLDER: client.folder,
+            CONF_PORT: client.port,
+        }
+    entry = await setup_entry(hass, data)
+    return async_get_manager(hass).backup_agents[f"{DOMAIN}.{entry.entry_id}"]
+
+
+@pytest.fixture
+def mock_check() -> Generator[MagicMock]:
+    """Replace the connection check, by default the host is ready."""
+    with patch.object(SMBStorageClient, "check") as check:
+        yield check
+
+
+@pytest.fixture
+def mock_upload() -> Generator[MagicMock]:
+    """Replace the upload of the client."""
+    with patch.object(SMBStorageClient, "upload") as upload:
+        yield upload
+
+
+def live_folder_names(client: SMBStorageClient) -> list[str]:
+    """Return all names in the folder, including partial files."""
+    with client._connect() as options:
+        return list(smbclient.listdir(client._root, **options))
+
+
+async def stream(*chunks: bytes) -> AsyncIterator[bytes]:
+    """Yield the chunks like Home Assistant does."""
+    for chunk in chunks:
+        yield chunk
 
 
 async def test_agent_appears_and_disappears(hass: HomeAssistant) -> None:
@@ -69,3 +145,138 @@ async def test_listener_can_be_removed(hass: HomeAssistant) -> None:
 
     listener.assert_not_called()
     assert hass.data[DATA_BACKUP_AGENT_LISTENERS] == before
+
+
+async def test_upload_writes_metadata_last(
+    hass: HomeAssistant, mock_check: MagicMock, mock_upload: MagicMock
+) -> None:
+    """The archive comes first and the names are valid on SMB shares."""
+    agent = await setup_agent(hass)
+
+    await agent.async_upload_backup(
+        open_stream=AsyncMock(return_value=stream(b"data")),
+        backup=BACKUP,
+        on_progress=MagicMock(),
+    )
+
+    archive, metadata = [call.args[0] for call in mock_upload.call_args_list]
+    assert archive.endswith(".tar")
+    assert metadata == archive.removesuffix(".tar") + ".json"
+    assert not set(archive) & set('<>:"/\\|?*')
+
+
+async def test_upload_error_is_translated(
+    hass: HomeAssistant, mock_check: MagicMock, mock_upload: MagicMock
+) -> None:
+    """The manager gets its own error type and no metadata is written."""
+    agent = await setup_agent(hass)
+    mock_upload.side_effect = AccessDenied("No write access")
+
+    with pytest.raises(BackupAgentError, match="No write access"):
+        await agent.async_upload_backup(
+            open_stream=AsyncMock(return_value=stream(b"data")),
+            backup=BACKUP,
+            on_progress=MagicMock(),
+        )
+
+    mock_upload.assert_called_once()
+
+
+@pytest.mark.parametrize("delete_error", [None, CannotConnect("Still offline")])
+async def test_failed_metadata_removes_archive(
+    hass: HomeAssistant,
+    mock_check: MagicMock,
+    mock_upload: MagicMock,
+    delete_error: Exception | None,
+) -> None:
+    """No orphaned archive is left, a failed cleanup does not hide the cause."""
+    agent = await setup_agent(hass)
+    mock_upload.side_effect = [None, CannotConnect("Connection lost")]
+
+    with (
+        patch.object(SMBStorageClient, "delete", side_effect=delete_error) as delete,
+        pytest.raises(BackupAgentError, match="Connection lost"),
+    ):
+        await agent.async_upload_backup(
+            open_stream=AsyncMock(return_value=stream(b"data")),
+            backup=BACKUP,
+            on_progress=MagicMock(),
+        )
+
+    delete.assert_called_once_with(mock_upload.call_args_list[0].args[0])
+
+
+async def test_upload_without_host(
+    hass: HomeAssistant, mock_check: MagicMock, mock_upload: MagicMock
+) -> None:
+    """The stream is not opened if the host is off and cannot be woken."""
+    agent = await setup_agent(hass)
+    mock_check.side_effect = CannotConnect("Host is off")
+    open_stream = AsyncMock()
+
+    with pytest.raises(BackupAgentError):
+        await agent.async_upload_backup(
+            open_stream=open_stream, backup=BACKUP, on_progress=MagicMock()
+        )
+
+    open_stream.assert_not_called()
+    mock_upload.assert_not_called()
+
+
+async def test_live_upload(hass: HomeAssistant, live_folder: SMBStorageClient) -> None:
+    """Archive and metadata arrive unchanged and the progress is a running total."""
+    agent = await setup_agent(hass, live_folder)
+    chunks = [os.urandom(CHUNK_SIZE) for _ in range(3)]
+    on_progress = MagicMock()
+
+    await agent.async_upload_backup(
+        open_stream=AsyncMock(return_value=stream(*chunks)),
+        backup=BACKUP,
+        on_progress=on_progress,
+    )
+
+    files = await hass.async_add_executor_job(read_files, live_folder)
+    assert len(files) == 2
+    archive = next(name for name in files if name.endswith(".tar"))
+    metadata = files[archive.removesuffix(".tar") + ".json"]
+    assert files[archive] == b"".join(chunks)
+    assert AgentBackup.from_dict(json.loads(metadata)) == BACKUP
+
+    totals = [call.kwargs["bytes_uploaded"] for call in on_progress.call_args_list]
+    assert totals == sorted(totals)
+    assert totals[0] == CHUNK_SIZE
+    assert totals[-1] == BACKUP.size
+
+
+async def test_live_cancelled_upload(
+    hass: HomeAssistant, live_folder: SMBStorageClient
+) -> None:
+    """Cancelling during the transfer leaves no file behind."""
+    agent = await setup_agent(hass, live_folder)
+    waiting = asyncio.Event()
+
+    async def endless_stream() -> AsyncIterator[bytes]:
+        """Yield some data, then wait forever."""
+        yield b"x" * CHUNK_SIZE * 2
+        waiting.set()
+        await asyncio.Event().wait()
+
+    task = hass.async_create_task(
+        agent.async_upload_backup(
+            open_stream=AsyncMock(return_value=endless_stream()),
+            backup=BACKUP,
+            on_progress=MagicMock(),
+        )
+    )
+    async with asyncio.timeout(10):
+        await waiting.wait()
+        files = await hass.async_add_executor_job(live_folder_names, live_folder)
+        assert [name.endswith(".tar.partial") for name in files] == [True]
+
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        # The worker thread cleans up on its own after the task has ended
+        while await hass.async_add_executor_job(live_folder_names, live_folder):
+            await asyncio.sleep(0.05)

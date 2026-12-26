@@ -1,6 +1,12 @@
 """Backup agent for SMB Storage."""
 
-from collections.abc import AsyncIterator, Callable, Coroutine
+import asyncio
+import io
+import json
+import re
+from collections.abc import AsyncIterator, Callable, Coroutine, Generator
+from contextlib import contextmanager, suppress
+from functools import partial
 from typing import Any, override
 
 from homeassistant.components.backup import (
@@ -8,10 +14,13 @@ from homeassistant.components.backup import (
     BackupAgent,
     BackupAgentError,
     OnProgressCallback,
+    suggested_filename,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.util.async_iterator import AsyncIteratorReader
 
 from . import SMBStorageConfigEntry
+from .client import Readable, SMBStorageError
 from .const import DATA_BACKUP_AGENT_LISTENERS, DOMAIN
 
 
@@ -45,6 +54,40 @@ def async_register_backup_agents_listener(
     return remove_listener
 
 
+@contextmanager
+def translate_errors() -> Generator[None]:
+    """Turn client errors into errors the backup manager understands."""
+    try:
+        yield
+    except SMBStorageError as exc:
+        raise BackupAgentError(str(exc)) from exc
+
+
+class ProgressReader:
+    """Report the number of bytes read so far."""
+
+    def __init__(
+        self,
+        source: Readable,
+        loop: asyncio.AbstractEventLoop,
+        on_progress: OnProgressCallback,
+    ) -> None:
+        """Wrap a source."""
+        self._source = source
+        self._loop = loop
+        self._on_progress = on_progress
+        self._total = 0
+
+    def read(self, n: int = -1, /) -> bytes:
+        """Read a block in the worker thread, report it in the event loop."""
+        data = self._source.read(n)
+        self._total += len(data)
+        self._loop.call_soon_threadsafe(
+            partial(self._on_progress, bytes_uploaded=self._total)
+        )
+        return data
+
+
 class SMBBackupAgent(BackupAgent):
     """SMB Backup Storage agent."""
 
@@ -76,8 +119,34 @@ class SMBBackupAgent(BackupAgent):
         on_progress: OnProgressCallback,
         **kwargs: Any,
     ) -> None:
-        """Upload a backup."""
-        raise BackupAgentError("Not implemented yet")
+        """Upload a backup, the metadata is written last."""
+        data = self._entry.runtime_data
+        name = re.sub(r'[<>:"/\\|?*]', "_", suggested_filename(backup)).removesuffix(
+            ".tar"
+        )
+        metadata = json.dumps(backup.as_dict()).encode()
+
+        with translate_errors():
+            await data.waker.async_ensure_ready()
+            reader = AsyncIteratorReader(self._hass.loop, await open_stream())
+            source = ProgressReader(reader, self._hass.loop, on_progress)
+            try:
+                await self._hass.async_add_executor_job(
+                    data.client.upload, f"{name}.tar", source
+                )
+            finally:
+                reader.abort()
+
+            try:
+                await self._hass.async_add_executor_job(
+                    data.client.upload, f"{name}.json", io.BytesIO(metadata)
+                )
+            except SMBStorageError:
+                with suppress(SMBStorageError):
+                    await self._hass.async_add_executor_job(
+                        data.client.delete, f"{name}.tar"
+                    )
+                raise
 
     @override
     async def async_delete_backup(
