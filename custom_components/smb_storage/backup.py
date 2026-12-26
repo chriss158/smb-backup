@@ -13,6 +13,7 @@ from homeassistant.components.backup import (
     AgentBackup,
     BackupAgent,
     BackupAgentError,
+    BackupNotFound,
     OnProgressCallback,
     suggested_filename,
 )
@@ -21,7 +22,7 @@ from homeassistant.util.async_iterator import AsyncIteratorReader
 
 from . import SMBStorageConfigEntry
 from .client import Readable, SMBStorageError
-from .const import DATA_BACKUP_AGENT_LISTENERS, DOMAIN
+from .const import DATA_BACKUP_AGENT_LISTENERS, DOMAIN, LOGGER
 
 
 async def async_get_backup_agents(
@@ -161,7 +162,8 @@ class SMBBackupAgent(BackupAgent):
     async def async_list_backups(self, **kwargs: Any) -> list[AgentBackup]:
         """List backups stored on SMB Storage."""
 
-        return []
+        backups = await self._async_read_backups()
+        return list(backups.values())
 
     @override
     async def async_get_backup(
@@ -170,4 +172,22 @@ class SMBBackupAgent(BackupAgent):
         **kwargs: Any,
     ) -> AgentBackup:
         """Return a backup."""
-        raise BackupAgentError("Not implemented yet")
+        backups = await self._async_read_backups()
+        for backup in backups.values():
+            if backup.backup_id == backup_id:
+                return backup
+        raise BackupNotFound(f"Backup {backup_id} not found")
+
+    async def _async_read_backups(self) -> dict[str, AgentBackup]:
+        """Return all backups by file name without extension, never wake the host."""
+        client = self._entry.runtime_data.client
+        with translate_errors():
+            files = await self._hass.async_add_executor_job(client.read_metadata)
+
+        backups: dict[str, AgentBackup] = {}
+        for name, content in files.items():
+            try:
+                backups[name] = AgentBackup.from_dict(json.loads(content))
+            except (ValueError, KeyError, TypeError) as exc:
+                LOGGER.warning("Ignoring invalid metadata file %s.json: %r", name, exc)
+        return backups

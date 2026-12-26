@@ -12,6 +12,7 @@ from homeassistant.components.backup import (
     AgentBackup,
     BackupAgent,
     BackupAgentError,
+    BackupNotFound,
     async_get_manager,
 )
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
@@ -31,6 +32,7 @@ from custom_components.smb_storage.const import (
     DATA_BACKUP_AGENT_LISTENERS,
     DOMAIN,
 )
+from custom_components.smb_storage.wol import HostWaker
 
 from .common import ENTRY_DATA, read_files, setup_entry
 
@@ -246,6 +248,65 @@ async def test_live_upload(hass: HomeAssistant, live_folder: SMBStorageClient) -
     assert totals == sorted(totals)
     assert totals[0] == CHUNK_SIZE
     assert totals[-1] == BACKUP.size
+
+
+async def test_list_never_wakes_the_host(hass: HomeAssistant) -> None:
+    """Listing fails if the host is off, it is not woken."""
+    agent = await setup_agent(hass)
+
+    with (
+        patch.object(
+            SMBStorageClient, "read_metadata", side_effect=CannotConnect("Host is off")
+        ),
+        patch.object(HostWaker, "async_ensure_ready") as ensure_ready,
+    ):
+        with pytest.raises(BackupAgentError, match="Host is off"):
+            await agent.async_list_backups()
+        with pytest.raises(BackupAgentError, match="Host is off"):
+            await agent.async_get_backup(BACKUP.backup_id)
+
+    ensure_ready.assert_not_called()
+
+
+async def test_get_backup(hass: HomeAssistant) -> None:
+    """A backup is found by its ID, which differs from the file name."""
+    agent = await setup_agent(hass)
+    files = {"Some_file_name": json.dumps(BACKUP.as_dict()).encode()}
+
+    with patch.object(SMBStorageClient, "read_metadata", return_value=files):
+        assert await agent.async_get_backup(BACKUP.backup_id) == BACKUP
+        with pytest.raises(BackupNotFound):
+            await agent.async_get_backup("unknown")
+
+
+@pytest.mark.parametrize("content", [b"", b"\xff", b"[1]", b"{}"])
+async def test_invalid_metadata_is_ignored(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, content: bytes
+) -> None:
+    """A damaged file does not hide the other backups."""
+    agent = await setup_agent(hass)
+    files = {"damaged": content, "valid": json.dumps(BACKUP.as_dict()).encode()}
+
+    with patch.object(SMBStorageClient, "read_metadata", return_value=files):
+        assert await agent.async_list_backups() == [BACKUP]
+
+    assert "Ignoring invalid metadata file damaged.json" in caplog.text
+
+
+async def test_live_uploaded_backup_is_listed(
+    hass: HomeAssistant, live_folder: SMBStorageClient
+) -> None:
+    """A backup is listed after the upload."""
+    agent = await setup_agent(hass, live_folder)
+    assert await agent.async_list_backups() == []
+
+    await agent.async_upload_backup(
+        open_stream=AsyncMock(return_value=stream(b"data")),
+        backup=BACKUP,
+        on_progress=MagicMock(),
+    )
+
+    assert await agent.async_list_backups() == [BACKUP]
 
 
 async def test_live_cancelled_upload(

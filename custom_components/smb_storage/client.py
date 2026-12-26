@@ -150,3 +150,21 @@ class SMBStorageClient:
             smbclient.open_file(rf"{self._root}\{name}", "rb", **options) as file,
         ):
             shutil.copyfileobj(file, target, CHUNK_SIZE)
+
+    def read_metadata(self) -> dict[str, bytes]:
+        """Return the metadata of all backups by file name without extension."""
+        metadata: dict[str, bytes] = {}
+        with self._connect() as options:
+            names = set(smbclient.listdir(self._root, **options))
+            for name in names:
+                stem = name.removesuffix(".json")
+                if (
+                    stem == name or f"{stem}.tar" not in names
+                ):  # no .json file, or its .tar is missing
+                    continue
+                with smbclient.open_file(
+                    rf"{self._root}\{name}", "rb", **options
+                ) as file:
+                    metadata[stem] = file.read()
+
+        return metadata

@@ -208,6 +208,14 @@ def test_live_list_and_delete(live_folder: SMBStorageClient) -> None:
     assert live_folder.list_files() == ["b.tar"]
 
 
+def test_live_read_metadata(live_folder: SMBStorageClient) -> None:
+    """Only metadata with an archive next to it is returned."""
+    for name in ("a.tar", "a.json", "only_archive.tar", "only_metadata.json"):
+        live_folder.upload(name, io.BytesIO(name.encode()))
+
+    assert live_folder.read_metadata() == {"a": b"a.json"}
+
+
 def test_live_missing_file(live_folder: SMBStorageClient) -> None:
     """Deleting or downloading a missing file is reported."""
     with pytest.raises(PathNotFound):
