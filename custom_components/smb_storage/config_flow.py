@@ -1,10 +1,12 @@
 """Config flow to configure the SMB Storage integration."""
 
+import re
 from typing import Any, override
 
 import probatio
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.selector import (
     TextSelector,
     TextSelectorConfig,
@@ -32,6 +34,16 @@ DATA_SCHEMA = probatio.Schema(
 )
 
 
+def normalize_mac(mac: str) -> str:
+    """Return normalized MAC address or raise ValueError if invalid."""
+    mac_addr = format_mac(mac.strip())
+
+    if re.fullmatch(r"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", mac_addr) is None:
+        raise ValueError("Invalid MAC address")
+
+    return mac_addr
+
+
 class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
     """Handle an SMB Storage config flow."""
 
@@ -39,6 +51,7 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
             LOGGER.debug("Source: %s", self.source)
 
@@ -50,15 +63,23 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
                 }
             )
 
-            share = user_input[CONF_SHARE]
-            folder = user_input[CONF_FOLDER]
-            location = f"{share}/{folder}" if folder else share
+            if mac := user_input.get(CONF_MAC):
+                try:
+                    user_input[CONF_MAC] = normalize_mac(mac)
+                except ValueError:
+                    errors[CONF_MAC] = "invalid_mac"
 
-            return self.async_create_entry(
-                title=f"{location}@{user_input[CONF_HOST]}",
-                data=user_input,
-            )
+            if not errors:
+                share = user_input[CONF_SHARE]
+                folder = user_input[CONF_FOLDER]
+                location = f"{share}/{folder}" if folder else share
+
+                return self.async_create_entry(
+                    title=f"{location}@{user_input[CONF_HOST]}",
+                    data=user_input,
+                )
         return self.async_show_form(
             step_id="user",
-            data_schema=DATA_SCHEMA,
+            data_schema=self.add_suggested_values_to_schema(DATA_SCHEMA, user_input),
+            errors=errors,
         )
