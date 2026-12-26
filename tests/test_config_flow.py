@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.smb_storage.client import (
+    AccessDenied,
     CannotConnect,
     InvalidAuth,
     PathNotFound,
@@ -97,6 +98,7 @@ async def test_connection_is_checked_with_user_input(
         (CannotConnect, "cannot_connect"),
         (InvalidAuth, "invalid_auth"),
         (PathNotFound, "path_not_found"),
+        (AccessDenied, "access_denied"),
         (SMBStorageError, "unknown"),
     ],
 )

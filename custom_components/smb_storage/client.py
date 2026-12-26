@@ -51,6 +51,10 @@ class InvalidAuth(SMBStorageError):
     """Invalid username or password."""
 
 
+class AccessDenied(SMBStorageError):
+    """The user is not allowed to access or change the path."""
+
+
 @dataclass(frozen=True)
 class SMBStorageClient:
     """Access to one folder on an SMB share."""
@@ -93,6 +97,8 @@ class SMBStorageClient:
                 or exc.ntstatus == NtStatus.STATUS_BAD_NETWORK_NAME
             ):
                 raise PathNotFound(str(exc)) from exc
+            if exc.ntstatus == NtStatus.STATUS_ACCESS_DENIED:
+                raise AccessDenied(str(exc)) from exc
             raise SMBStorageError(str(exc)) from exc
         except SMBConnectionClosed as exc:
             raise CannotConnect(str(exc)) from exc
@@ -104,9 +110,12 @@ class SMBStorageClient:
             )
 
     def check(self) -> None:
-        """Raise an error if the folder is not accessible."""
+        """Raise an error if the folder is missing or not writable."""
+        probe = rf"{self._root}\.smb_storage_test.partial"
         with self._connect() as options:
-            smbclient.listdir(self._root, **options)
+            with smbclient.open_file(probe, "wb", **options):
+                pass
+            smbclient.remove(probe, **options)
 
     def upload(self, name: str, source: Readable) -> None:
         """Store source as a file, which only appears once it is complete."""

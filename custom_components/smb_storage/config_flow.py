@@ -14,6 +14,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .client import (
+    AccessDenied,
     CannotConnect,
     InvalidAuth,
     PathNotFound,
@@ -111,6 +112,8 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
             return {"base": "invalid_auth"}
         except PathNotFound:
             return {"base": "path_not_found"}
+        except AccessDenied:
+            return {"base": "access_denied"}
         except SMBStorageError:
             LOGGER.exception("Unexpected error while testing the connection")
             return {"base": "unknown"}

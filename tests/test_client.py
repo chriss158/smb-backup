@@ -24,6 +24,7 @@ from smbprotocol.header import NtStatus
 
 from custom_components.smb_storage.client import (
     CHUNK_SIZE,
+    AccessDenied,
     CannotConnect,
     InvalidAuth,
     PathNotFound,
@@ -115,6 +116,10 @@ class FailingSource:
             PathNotFound,
         ),
         (
+            SMBOSError(NtStatus.STATUS_ACCESS_DENIED, r"\\nas.example\backup"),
+            AccessDenied,
+        ),
+        (
             SMBOSError(NtStatus.STATUS_DISK_FULL, r"\\nas.example\backup"),
             SMBStorageError,
         ),
@@ -128,11 +133,11 @@ def test_errors_are_translated(
     """Library errors become client errors and the session is always closed."""
     with (
         patch("smbclient.register_session"),
-        patch("smbclient.listdir", side_effect=error),
+        patch("smbclient.remove", side_effect=error),
         patch("smbclient.reset_connection_cache") as reset,
         pytest.raises(expected) as exc_info,
     ):
-        CLIENT.check()
+        CLIENT.delete("backup.tar")
 
     assert type(exc_info.value) is expected
     assert exc_info.value.__cause__ is error
@@ -143,16 +148,19 @@ def test_errors_are_translated(
     ("folder", "path"),
     [("", r"\\nas.example\backup"), ("ha", r"\\nas.example\backup\ha")],
 )
-def test_check_lists_configured_folder(folder: str, path: str) -> None:
-    """The check accesses the share or the folder inside it."""
+def test_check_writes_to_configured_folder(folder: str, path: str) -> None:
+    """The check creates and deletes a file in the share or the folder inside it."""
     with (
         patch("smbclient.register_session"),
         patch("smbclient.reset_connection_cache"),
-        patch("smbclient.listdir") as listdir,
+        patch("smbclient.open_file") as open_file,
+        patch("smbclient.remove") as remove,
     ):
         replace(CLIENT, folder=folder).check()
 
-    assert listdir.call_args.args == (path,)
+    probe = rf"{path}\.smb_storage_test.partial"
+    assert open_file.call_args.args == (probe, "wb")
+    assert remove.call_args.args == (probe,)
 
 
 def test_list_files_ignores_partial_uploads() -> None:
@@ -170,9 +178,11 @@ def test_password_is_not_in_repr() -> None:
     assert "test-password" not in repr(CLIENT)
 
 
-def test_live_check(live_client: SMBStorageClient) -> None:
-    """The check succeeds with valid settings."""
-    live_client.check()
+def test_live_check(live_folder: SMBStorageClient) -> None:
+    """The check succeeds with valid settings and leaves no file behind."""
+    live_folder.check()
+
+    assert read_files(live_folder) == {}
 
 
 def test_live_wrong_password(live_client: SMBStorageClient) -> None:
