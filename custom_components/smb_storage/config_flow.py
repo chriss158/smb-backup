@@ -48,6 +48,13 @@ DATA_SCHEMA = probatio.Schema(
     }
 )
 
+CONNECTION_ERRORS: dict[type[SMBStorageError], str] = {
+    CannotConnect: "cannot_connect",
+    InvalidAuth: "invalid_auth",
+    PathNotFound: "path_not_found",
+    AccessDenied: "access_denied",
+}
+
 
 def normalize_mac(mac: str) -> str:
     """Return normalized MAC address or raise ValueError if invalid."""
@@ -108,15 +115,11 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
         client = create_client(user_input)
         try:
             await self.hass.async_add_executor_job(client.check)
-        except CannotConnect:
-            return {"base": "cannot_connect"}
-        except InvalidAuth:
-            return {"base": "invalid_auth"}
-        except PathNotFound:
-            return {"base": "path_not_found"}
-        except AccessDenied:
-            return {"base": "access_denied"}
-        except SMBStorageError:
+        except SMBStorageError as exc:
+            LOGGER.debug("Connection error: %s", exc)
+            for error_type, error_str in CONNECTION_ERRORS.items():
+                if isinstance(exc, error_type):
+                    return {"base": error_str}
             LOGGER.exception("Unexpected error while testing the connection")
             return {"base": "unknown"}
 
