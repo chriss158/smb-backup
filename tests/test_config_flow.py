@@ -1,0 +1,118 @@
+# pyright: reportTypedDictNotRequiredAccess=false
+"""Tests for the SMB Storage config flow."""
+
+from typing import Any
+
+import pytest
+from homeassistant.config_entries import SOURCE_USER, ConfigFlowResult
+from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+
+from custom_components.smb_storage.config_flow import normalize_mac
+from custom_components.smb_storage.const import CONF_FOLDER, CONF_SHARE, DOMAIN
+
+# Only the required fields, as sent by the form when the optional ones are empty.
+USER_INPUT = {
+    CONF_HOST: "nas.example",
+    CONF_USERNAME: "backup-user",
+    CONF_PASSWORD: "test-password",
+    CONF_SHARE: "backup",
+}
+
+
+async def submit_form(
+    hass: HomeAssistant, user_input: dict[str, Any]
+) -> ConfigFlowResult:
+    """Open the setup dialog and submit the form once."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert not result["errors"]
+
+    return await hass.config_entries.flow.async_configure(result["flow_id"], user_input)
+
+
+async def test_create_entry_with_all_fields(hass: HomeAssistant) -> None:
+    """All fields are stored and the MAC address is normalized."""
+    result = await submit_form(
+        hass, {**USER_INPUT, CONF_FOLDER: "ha", CONF_MAC: "AA-BB-CC-DD-EE-FF"}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "backup/ha@nas.example"
+    assert result["data"] == {
+        **USER_INPUT,
+        CONF_FOLDER: "ha",
+        CONF_MAC: "aa:bb:cc:dd:ee:ff",
+    }
+
+
+async def test_create_entry_without_optional_fields(hass: HomeAssistant) -> None:
+    """Folder and MAC address can be left empty."""
+    result = await submit_form(hass, USER_INPUT)
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "backup@nas.example"
+    assert result["data"] == {**USER_INPUT, CONF_FOLDER: ""}
+
+
+async def test_invalid_mac_can_be_corrected(hass: HomeAssistant) -> None:
+    """An invalid MAC address shows an error and the user can try again."""
+    result = await submit_form(hass, {**USER_INPUT, CONF_MAC: "invalid"})
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_MAC: "invalid_mac"}
+    assert not hass.config_entries.async_entries(DOMAIN)
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_MAC: "aa:bb:cc:dd:ee:ff"}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_MAC] == "aa:bb:cc:dd:ee:ff"
+
+
+@pytest.mark.parametrize("optional_input", [{}, {CONF_FOLDER: "ha"}])
+async def test_duplicate_is_rejected(
+    hass: HomeAssistant, optional_input: dict[str, str]
+) -> None:
+    """The same host, share and folder can only be configured once."""
+    user_input = {**USER_INPUT, **optional_input}
+    await submit_form(hass, user_input)
+
+    result = await submit_form(hass, user_input)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+async def test_same_share_with_other_folder(hass: HomeAssistant) -> None:
+    """Different folders on the same share are separate entries."""
+    await submit_form(hass, USER_INPUT)
+
+    result = await submit_form(hass, {**USER_INPUT, CONF_FOLDER: "ha"})
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 2
+
+
+@pytest.mark.parametrize(
+    "mac",
+    ["aa:bb:cc:dd:ee:ff", "AA-BB-CC-DD-EE-FF", "aabb.ccdd.eeff", " AABBCCDDEEFF "],
+)
+def test_normalize_mac(mac: str) -> None:
+    """Common notations result in the same MAC address."""
+    assert normalize_mac(mac) == "aa:bb:cc:dd:ee:ff"
+
+
+@pytest.mark.parametrize(
+    "mac",
+    ["", "invalid", "zz:zz:zz:zz:zz:zz", "aa:bb:cc:dd:ee", "aa:bb:cc:dd:ee:ff:00"],
+)
+def test_normalize_mac_rejects_invalid_values(mac: str) -> None:
+    """Anything else raises an error."""
+    with pytest.raises(ValueError):
+        normalize_mac(mac)
