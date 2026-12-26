@@ -1,41 +1,17 @@
 """Tests for setting up and unloading SMB Storage."""
 
-from typing import Any
 from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import (
-    CONF_HOST,
-    CONF_MAC,
-    CONF_PASSWORD,
-    CONF_PORT,
-    CONF_USERNAME,
-)
+from homeassistant.const import CONF_MAC
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.smb_storage.client import CannotConnect, SMBStorageClient
-from custom_components.smb_storage.const import CONF_FOLDER, CONF_SHARE, DOMAIN
 
-ENTRY_DATA = {
-    CONF_HOST: "nas.example",
-    CONF_USERNAME: "backup-user",
-    CONF_PASSWORD: "test-password",
-    CONF_SHARE: "backup",
-    CONF_FOLDER: "ha",
-    CONF_PORT: 1445,
-}
+from .common import ENTRY_DATA, setup_entry
+
 MAC = "aa:bb:cc:dd:ee:ff"
-
-
-async def setup_entry(hass: HomeAssistant, data: dict[str, Any]) -> MockConfigEntry:
-    """Add a config entry and set it up."""
-    entry = MockConfigEntry(domain=DOMAIN, data=data)
-    entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
 
 
 async def test_setup_does_not_contact_the_server(hass: HomeAssistant) -> None:

@@ -15,7 +15,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 
 from .client import SMBStorageClient
-from .const import CONF_FOLDER, CONF_SHARE, DOMAIN, LOGGER
+from .const import CONF_FOLDER, CONF_SHARE, DATA_BACKUP_AGENT_LISTENERS, DOMAIN, LOGGER
 from .wol import HostWaker
 
 
@@ -54,6 +54,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) -
         client=client,
         waker=HostWaker(async_check, entry.data.get(CONF_MAC)),
     )
+
+    def async_notify_backup_listeners() -> None:
+        for listener in hass.data.get(DATA_BACKUP_AGENT_LISTENERS, []):
+            listener()
+
+    entry.async_on_unload(entry.async_on_state_change(async_notify_backup_listeners))
+
     return True
 
 
