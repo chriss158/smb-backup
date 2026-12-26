@@ -1,12 +1,30 @@
 """Blocking SMB client, does not depend on Home Assistant."""
 
+import errno
+import shutil
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 import smbclient
-from smbprotocol.exceptions import LogonFailure, SMBOSError
+from smbprotocol.exceptions import (
+    LogonFailure,
+    SMBConnectionClosed,
+    SMBException,
+    SMBOSError,
+)
+from smbprotocol.header import NtStatus
+
+CHUNK_SIZE = 1024 * 1024
+
+
+class Readable(Protocol):
+    """Anything that can be read in blocks."""
+
+    def read(self, n: int = -1, /) -> bytes:
+        """Read up to n bytes, empty at the end."""
+        ...
 
 
 class SMBStorageError(Exception):
@@ -62,7 +80,16 @@ class SMBStorageClient:
         except LogonFailure as exc:
             raise InvalidAuth(str(exc)) from exc
         except SMBOSError as exc:
-            raise ShareNotFound(str(exc)) from exc
+            if (
+                exc.errno == errno.ENOENT
+                or exc.ntstatus == NtStatus.STATUS_BAD_NETWORK_NAME
+            ):
+                raise ShareNotFound(str(exc)) from exc
+            raise SMBStorageError(str(exc)) from exc
+        except SMBConnectionClosed as exc:
+            raise CannotConnect(str(exc)) from exc
+        except SMBException as exc:
+            raise SMBStorageError(str(exc)) from exc
         finally:
             smbclient.reset_connection_cache(
                 fail_on_error=False, connection_cache=cache
@@ -72,3 +99,18 @@ class SMBStorageClient:
         """Raise an error if the folder is not accessible."""
         with self._connect() as options:
             smbclient.listdir(self._root, **options)
+
+    def upload(self, name: str, source: Readable) -> None:
+        """Store source as a file, which only appears once it is complete."""
+        target = rf"{self._root}\{name}"
+        partial = rf"{target}.partial"
+
+        with self._connect() as options:
+            try:
+                with smbclient.open_file(partial, "wb", **options) as file:
+                    shutil.copyfileobj(source, file, CHUNK_SIZE)
+                smbclient.replace(partial, target, **options)
+            except BaseException:
+                with suppress(Exception):
+                    smbclient.remove(partial, **options)
+                raise

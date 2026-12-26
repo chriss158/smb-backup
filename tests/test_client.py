@@ -4,16 +4,26 @@ The live tests need a local Samba server, see the live_client fixture.
 They are skipped if it is not configured or not running.
 """
 
+import io
 import os
 import socket
+from collections.abc import Generator
 from dataclasses import replace
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
-from smbprotocol.exceptions import LogonFailure, SMBOSError
+import smbclient
+from smbprotocol.exceptions import (
+    LogonFailure,
+    SMBConnectionClosed,
+    SMBException,
+    SMBOSError,
+)
 from smbprotocol.header import NtStatus
 
 from custom_components.smb_storage.client import (
+    CHUNK_SIZE,
     CannotConnect,
     InvalidAuth,
     ShareNotFound,
@@ -52,6 +62,45 @@ def live_client(socket_enabled: None) -> SMBStorageClient:
     )
 
 
+@pytest.fixture
+def live_folder(live_client: SMBStorageClient) -> Generator[SMBStorageClient]:
+    """Return a client for a new, empty folder that is deleted afterwards."""
+    client = replace(live_client, folder=f"test-{uuid4().hex}")
+    with client._connect() as options:
+        smbclient.mkdir(client._root, **options)
+    yield client
+    with client._connect() as options:
+        for name in smbclient.listdir(client._root, **options):
+            smbclient.remove(rf"{client._root}\{name}", **options)
+        smbclient.rmdir(client._root, **options)
+
+
+def read_files(client: SMBStorageClient) -> dict[str, bytes]:
+    """Return the names and contents of all files in the folder."""
+    files = {}
+    with client._connect() as options:
+        for name in smbclient.listdir(client._root, **options):
+            with smbclient.open_file(
+                rf"{client._root}\{name}", "rb", **options
+            ) as file:
+                files[name] = file.read()
+    return files
+
+
+class FailingSource:
+    """Source that fails after the first block."""
+
+    def __init__(self) -> None:
+        """Start with one block left."""
+        self._blocks = [b"x" * CHUNK_SIZE]
+
+    def read(self, n: int = -1, /) -> bytes:
+        """Return one block, then raise an error."""
+        if not self._blocks:
+            raise RuntimeError("Upload aborted")
+        return self._blocks.pop()
+
+
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
@@ -61,6 +110,16 @@ def live_client(socket_enabled: None) -> SMBStorageClient:
             SMBOSError(NtStatus.STATUS_BAD_NETWORK_NAME, r"\\nas.example\backup"),
             ShareNotFound,
         ),
+        (
+            SMBOSError(NtStatus.STATUS_NOT_FOUND, r"\\nas.example\backup"),
+            ShareNotFound,
+        ),
+        (
+            SMBOSError(NtStatus.STATUS_DISK_FULL, r"\\nas.example\backup"),
+            SMBStorageError,
+        ),
+        (SMBConnectionClosed("Connection lost"), CannotConnect),
+        (SMBException("Unexpected"), SMBStorageError),
     ],
 )
 def test_errors_are_translated(
@@ -75,6 +134,7 @@ def test_errors_are_translated(
     ):
         CLIENT.check()
 
+    assert type(exc_info.value) is expected
     assert exc_info.value.__cause__ is error
     reset.assert_called_once()
 
@@ -124,3 +184,31 @@ def test_live_server_not_reachable(live_client: SMBStorageClient) -> None:
     """A closed port is reported as a connection problem."""
     with pytest.raises(CannotConnect):
         replace(live_client, port=1).check()
+
+
+@pytest.mark.parametrize("size", [0, 10, CHUNK_SIZE * 2 + 1])
+def test_live_upload(live_folder: SMBStorageClient, size: int) -> None:
+    """The uploaded file is identical and no partial file is left."""
+    data = os.urandom(size)
+
+    live_folder.upload("backup.tar", io.BytesIO(data))
+
+    assert read_files(live_folder) == {"backup.tar": data}
+
+
+def test_live_upload_replaces_existing_file(live_folder: SMBStorageClient) -> None:
+    """Uploading the same name again replaces the file."""
+    live_folder.upload("backup.tar", io.BytesIO(b"old"))
+    live_folder.upload("backup.tar", io.BytesIO(b"new"))
+
+    assert read_files(live_folder) == {"backup.tar": b"new"}
+
+
+def test_live_failed_upload_keeps_existing_file(live_folder: SMBStorageClient) -> None:
+    """A failed upload leaves neither a partial nor a damaged file."""
+    live_folder.upload("backup.tar", io.BytesIO(b"old"))
+
+    with pytest.raises(RuntimeError, match="Upload aborted"):
+        live_folder.upload("backup.tar", FailingSource())
+
+    assert read_files(live_folder) == {"backup.tar": b"old"}
