@@ -1,15 +1,32 @@
 """Tests for Wake-on-LAN."""
 
+import asyncio
 import socket
-from unittest.mock import patch
+from collections.abc import Generator
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
+from custom_components.smb_storage.client import (
+    CannotConnect,
+    InvalidAuth,
+    PathNotFound,
+)
 from custom_components.smb_storage.wol import (
     WOL_PORT,
+    ServerWaker,
     build_magic_packet,
     send_magic_packet,
 )
 
 MAC = "aa:bb:cc:dd:ee:ff"
+
+
+@pytest.fixture
+def mock_send() -> Generator[MagicMock]:
+    """Do not send real magic packets."""
+    with patch("custom_components.smb_storage.wol.send_magic_packet") as send:
+        yield send
 
 
 def test_build_magic_packet() -> None:
@@ -43,3 +60,94 @@ def test_send_magic_packet_uses_broadcast_by_default() -> None:
     sock.sendto.assert_called_once_with(
         build_magic_packet(MAC), ("255.255.255.255", WOL_PORT)
     )
+
+
+async def test_running_server_is_not_woken(mock_send: MagicMock) -> None:
+    """Nothing is sent if the server is already ready."""
+    waker = ServerWaker(AsyncMock(), MAC)
+
+    await waker.async_ensure_ready()
+
+    mock_send.assert_not_called()
+    assert not waker.woken_by_us
+
+
+async def test_wake_waits_until_share_is_available(mock_send: MagicMock) -> None:
+    """A reachable server without the share is not ready yet."""
+    check = AsyncMock(side_effect=[CannotConnect, CannotConnect, PathNotFound, None])
+    waker = ServerWaker(check, MAC, "192.0.2.255", interval=0)
+
+    await waker.async_ensure_ready()
+
+    assert check.await_count == 4
+    mock_send.assert_called_once_with(MAC, "192.0.2.255")
+    assert waker.woken_by_us
+
+
+async def test_packet_is_sent_again_after_a_while(mock_send: MagicMock) -> None:
+    """A lost packet does not mean waiting in vain."""
+    check = AsyncMock(side_effect=[CannotConnect, CannotConnect, CannotConnect, None])
+    waker = ServerWaker(check, MAC, interval=0, resend_after=0)
+
+    await waker.async_ensure_ready()
+
+    assert mock_send.call_count == 3
+
+
+async def test_without_mac_the_error_is_reported(mock_send: MagicMock) -> None:
+    """Without a MAC address the server is never woken."""
+    check = AsyncMock(side_effect=CannotConnect)
+    waker = ServerWaker(check, None)
+
+    with pytest.raises(CannotConnect):
+        await waker.async_ensure_ready()
+
+    check.assert_awaited_once()
+    mock_send.assert_not_called()
+
+
+async def test_timeout(mock_send: MagicMock) -> None:
+    """Waiting ends with an error if the server does not become ready."""
+    check = AsyncMock(side_effect=CannotConnect)
+    waker = ServerWaker(check, MAC, timeout=0.05, interval=0.01)
+
+    with pytest.raises(CannotConnect, match="in time"):
+        await waker.async_ensure_ready()
+
+    assert not waker.woken_by_us
+
+
+@pytest.mark.parametrize(
+    "results", [[InvalidAuth], [CannotConnect, InvalidAuth]], ids=["running", "woken"]
+)
+async def test_invalid_auth_is_reported_immediately(
+    mock_send: MagicMock, results: list[type[Exception]]
+) -> None:
+    """Waiting does not help against a wrong password."""
+    check = AsyncMock(side_effect=results)
+    waker = ServerWaker(check, MAC, interval=0)
+
+    with pytest.raises(InvalidAuth):
+        await waker.async_ensure_ready()
+
+    assert check.await_count == len(results)
+
+
+async def test_network_error_is_translated(mock_send: MagicMock) -> None:
+    """Only client errors are raised, even if the packet cannot be sent."""
+    mock_send.side_effect = OSError("Network is unreachable")
+    waker = ServerWaker(AsyncMock(side_effect=CannotConnect), MAC, interval=0)
+
+    with pytest.raises(CannotConnect, match="Network is unreachable"):
+        await waker.async_ensure_ready()
+
+
+async def test_concurrent_calls_wake_only_once(mock_send: MagicMock) -> None:
+    """The second and third call wait for the first one."""
+    check = AsyncMock(side_effect=[CannotConnect, None, None, None])
+    waker = ServerWaker(check, MAC, interval=0.01)
+
+    await asyncio.gather(*(waker.async_ensure_ready() for _ in range(3)))
+
+    mock_send.assert_called_once()
+    assert check.await_count == 4

@@ -1,6 +1,11 @@
 """Wake-on-LAN, does not depend on Home Assistant."""
 
+import asyncio
 import socket
+import time
+from collections.abc import Awaitable, Callable
+
+from .client import CannotConnect, PathNotFound
 
 DEFAULT_BROADCAST_ADDRESS = "255.255.255.255"
 WOL_PORT = 9
@@ -20,3 +25,66 @@ def send_magic_packet(
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.sendto(packet, (broadcast_address, WOL_PORT))
+
+
+class ServerWaker:
+    """Make sure the server is ready before it is used."""
+
+    def __init__(
+        self,
+        check: Callable[[], Awaitable[None]],
+        mac: str | None,
+        broadcast_address: str = DEFAULT_BROADCAST_ADDRESS,
+        timeout: float = 300,
+        interval: float = 5,
+        resend_after: float = 60,
+    ) -> None:
+        """Store the settings, check raises an error if the server is not ready."""
+        self._check = check
+        self._mac = mac
+        self._broadcast_address = broadcast_address
+        self._timeout = timeout
+        self._interval = interval
+        self._resend_after = resend_after
+        self._lock = asyncio.Lock()
+        self.woken_by_us = False
+
+    async def async_ensure_ready(self) -> None:
+        """Wake the server if necessary and wait until the share is available."""
+        async with self._lock:
+            try:
+                await self._check()
+            except CannotConnect as exc:
+                if self._mac is None:
+                    raise CannotConnect(
+                        "The server is not reachable and no MAC address was provided"
+                    ) from exc
+            else:
+                return
+
+            await self._async_wake(self._mac)
+
+    async def _async_wake(self, mac: str) -> None:
+        """Send magic packets until the check succeeds."""
+        try:
+            last_sent: float | None = None
+
+            async with asyncio.timeout(self._timeout):
+                while True:
+                    now = time.monotonic()
+                    if last_sent is None or now - last_sent >= self._resend_after:
+                        await asyncio.to_thread(
+                            send_magic_packet, mac, self._broadcast_address
+                        )
+                        last_sent = now
+                    await asyncio.sleep(self._interval)
+                    try:
+                        await self._check()
+                    except CannotConnect, PathNotFound:
+                        continue
+                    self.woken_by_us = True
+                    return
+        except TimeoutError as exc:
+            raise CannotConnect("The server did not become ready in time") from exc
+        except OSError as exc:
+            raise CannotConnect(f"Could not send the magic packet: {exc}") from exc
