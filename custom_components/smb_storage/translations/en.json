@@ -21,7 +21,8 @@
           "password": "Password",
           "share": "Share",
           "folder": "Folder",
-          "mac": "MAC address"
+          "mac": "MAC address",
+          "port": "Port"
         },
         "data_description": {
           "host": "Hostname or IP address of the server.",
@@ -29,7 +30,8 @@
           "password": "Password of this user on the server.",
           "share": "Name of the share, without the server name or slashes.",
           "folder": "Folder inside the share. Leave empty to store backups directly in the share.",
-          "mac": "Only needed to wake the server with Wake-on-LAN. Leave empty if the server is always on."
+          "mac": "Only needed to wake the server with Wake-on-LAN. Leave empty if the server is always on.",
+          "port": "SMB port of the server, usually 445."
         }
       }
     }

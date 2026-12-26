@@ -7,7 +7,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.config_entries import SOURCE_USER, ConfigFlowResult
-from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.const import (
+    CONF_HOST,
+    CONF_MAC,
+    CONF_PASSWORD,
+    CONF_PORT,
+    CONF_USERNAME,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
@@ -54,32 +60,39 @@ async def submit_form(
 async def test_create_entry_with_all_fields(hass: HomeAssistant) -> None:
     """All fields are stored and the MAC address is normalized."""
     result = await submit_form(
-        hass, {**USER_INPUT, CONF_FOLDER: "ha", CONF_MAC: "AA-BB-CC-DD-EE-FF"}
+        hass,
+        {
+            **USER_INPUT,
+            CONF_PORT: 1445,
+            CONF_FOLDER: "ha",
+            CONF_MAC: "AA-BB-CC-DD-EE-FF",
+        },
     )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "backup/ha@nas.example"
+    assert result["title"] == r"\\nas.example\backup\ha"
     assert result["data"] == {
         **USER_INPUT,
+        CONF_PORT: 1445,
         CONF_FOLDER: "ha",
         CONF_MAC: "aa:bb:cc:dd:ee:ff",
     }
 
 
 async def test_create_entry_without_optional_fields(hass: HomeAssistant) -> None:
-    """Folder and MAC address can be left empty."""
+    """Folder and MAC address can be left empty, the port has a default."""
     result = await submit_form(hass, USER_INPUT)
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "backup@nas.example"
-    assert result["data"] == {**USER_INPUT, CONF_FOLDER: ""}
+    assert result["title"] == r"\\nas.example\backup"
+    assert result["data"] == {**USER_INPUT, CONF_PORT: 445, CONF_FOLDER: ""}
 
 
 async def test_connection_is_checked_with_user_input(
     hass: HomeAssistant, mock_check: MagicMock
 ) -> None:
     """The connection is tested with exactly the values from the form."""
-    await submit_form(hass, {**USER_INPUT, CONF_FOLDER: "ha"})
+    await submit_form(hass, {**USER_INPUT, CONF_PORT: 1445, CONF_FOLDER: "ha"})
 
     mock_check.assert_called_once_with(
         SMBStorageClient(
@@ -88,6 +101,7 @@ async def test_connection_is_checked_with_user_input(
             password="test-password",
             share="backup",
             folder="ha",
+            port=1445,
         )
     )
 

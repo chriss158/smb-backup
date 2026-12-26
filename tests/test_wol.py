@@ -14,7 +14,7 @@ from custom_components.smb_storage.client import (
 )
 from custom_components.smb_storage.wol import (
     WOL_PORT,
-    ServerWaker,
+    HostWaker,
     build_magic_packet,
     send_magic_packet,
 )
@@ -64,7 +64,7 @@ def test_send_magic_packet_uses_broadcast_by_default() -> None:
 
 async def test_running_server_is_not_woken(mock_send: MagicMock) -> None:
     """Nothing is sent if the server is already ready."""
-    waker = ServerWaker(AsyncMock(), MAC)
+    waker = HostWaker(AsyncMock(), MAC)
 
     await waker.async_ensure_ready()
 
@@ -75,7 +75,7 @@ async def test_running_server_is_not_woken(mock_send: MagicMock) -> None:
 async def test_wake_waits_until_share_is_available(mock_send: MagicMock) -> None:
     """A reachable server without the share is not ready yet."""
     check = AsyncMock(side_effect=[CannotConnect, CannotConnect, PathNotFound, None])
-    waker = ServerWaker(check, MAC, "192.0.2.255", interval=0)
+    waker = HostWaker(check, MAC, "192.0.2.255", interval=0)
 
     await waker.async_ensure_ready()
 
@@ -87,7 +87,7 @@ async def test_wake_waits_until_share_is_available(mock_send: MagicMock) -> None
 async def test_packet_is_sent_again_after_a_while(mock_send: MagicMock) -> None:
     """A lost packet does not mean waiting in vain."""
     check = AsyncMock(side_effect=[CannotConnect, CannotConnect, CannotConnect, None])
-    waker = ServerWaker(check, MAC, interval=0, resend_after=0)
+    waker = HostWaker(check, MAC, interval=0, resend_after=0)
 
     await waker.async_ensure_ready()
 
@@ -97,7 +97,7 @@ async def test_packet_is_sent_again_after_a_while(mock_send: MagicMock) -> None:
 async def test_without_mac_the_error_is_reported(mock_send: MagicMock) -> None:
     """Without a MAC address the server is never woken."""
     check = AsyncMock(side_effect=CannotConnect)
-    waker = ServerWaker(check, None)
+    waker = HostWaker(check, None)
 
     with pytest.raises(CannotConnect):
         await waker.async_ensure_ready()
@@ -109,7 +109,7 @@ async def test_without_mac_the_error_is_reported(mock_send: MagicMock) -> None:
 async def test_timeout(mock_send: MagicMock) -> None:
     """Waiting ends with an error if the server does not become ready."""
     check = AsyncMock(side_effect=CannotConnect)
-    waker = ServerWaker(check, MAC, timeout=0.05, interval=0.01)
+    waker = HostWaker(check, MAC, timeout=0.05, interval=0.01)
 
     with pytest.raises(CannotConnect, match="in time"):
         await waker.async_ensure_ready()
@@ -125,7 +125,7 @@ async def test_invalid_auth_is_reported_immediately(
 ) -> None:
     """Waiting does not help against a wrong password."""
     check = AsyncMock(side_effect=results)
-    waker = ServerWaker(check, MAC, interval=0)
+    waker = HostWaker(check, MAC, interval=0)
 
     with pytest.raises(InvalidAuth):
         await waker.async_ensure_ready()
@@ -136,7 +136,7 @@ async def test_invalid_auth_is_reported_immediately(
 async def test_network_error_is_translated(mock_send: MagicMock) -> None:
     """Only client errors are raised, even if the packet cannot be sent."""
     mock_send.side_effect = OSError("Network is unreachable")
-    waker = ServerWaker(AsyncMock(side_effect=CannotConnect), MAC, interval=0)
+    waker = HostWaker(AsyncMock(side_effect=CannotConnect), MAC, interval=0)
 
     with pytest.raises(CannotConnect, match="Network is unreachable"):
         await waker.async_ensure_ready()
@@ -145,7 +145,7 @@ async def test_network_error_is_translated(mock_send: MagicMock) -> None:
 async def test_concurrent_calls_wake_only_once(mock_send: MagicMock) -> None:
     """The second and third call wait for the first one."""
     check = AsyncMock(side_effect=[CannotConnect, None, None, None])
-    waker = ServerWaker(check, MAC, interval=0.01)
+    waker = HostWaker(check, MAC, interval=0.01)
 
     await asyncio.gather(*(waker.async_ensure_ready() for _ in range(3)))
 

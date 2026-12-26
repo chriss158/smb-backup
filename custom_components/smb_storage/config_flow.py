@@ -5,7 +5,13 @@ from typing import Any, override
 
 import probatio
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.const import (
+    CONF_HOST,
+    CONF_MAC,
+    CONF_PASSWORD,
+    CONF_PORT,
+    CONF_USERNAME,
+)
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.selector import (
     TextSelector,
@@ -13,12 +19,12 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
+from . import create_client
 from .client import (
     AccessDenied,
     CannotConnect,
     InvalidAuth,
     PathNotFound,
-    SMBStorageClient,
     SMBStorageError,
 )
 from .const import (
@@ -38,6 +44,7 @@ DATA_SCHEMA = probatio.Schema(
         probatio.Required(CONF_SHARE): str,
         probatio.Optional(CONF_FOLDER, default=""): str,
         probatio.Optional(CONF_MAC): str,
+        probatio.Required(CONF_PORT, default=445): int,
     }
 )
 
@@ -74,12 +81,13 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
             errors = await self._async_validate(user_input)
 
             if not errors:
+                host = user_input[CONF_HOST]
                 share = user_input[CONF_SHARE]
                 folder = user_input[CONF_FOLDER]
-                location = f"{share}/{folder}" if folder else share
+                title = rf"\\{host}\{share}" + (rf"\{folder}" if folder else "")
 
                 return self.async_create_entry(
-                    title=f"{location}@{user_input[CONF_HOST]}",
+                    title=title,
                     data=user_input,
                 )
 
@@ -97,13 +105,7 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
             except ValueError:
                 return {CONF_MAC: "invalid_mac"}
 
-        client = SMBStorageClient(
-            host=user_input[CONF_HOST],
-            username=user_input[CONF_USERNAME],
-            password=user_input[CONF_PASSWORD],
-            share=user_input[CONF_SHARE],
-            folder=user_input[CONF_FOLDER],
-        )
+        client = create_client(user_input)
         try:
             await self.hass.async_add_executor_job(client.check)
         except CannotConnect:

@@ -21,7 +21,8 @@
           "password": "Passwort",
           "share": "Freigabe",
           "folder": "Ordner",
-          "mac": "MAC-Adresse"
+          "mac": "MAC-Adresse",
+          "port": "Port"
         },
         "data_description": {
           "host": "Hostname oder IP-Adresse des Servers.",
@@ -29,7 +30,8 @@
           "password": "Passwort dieses Benutzers auf dem Server.",
           "share": "Name der Freigabe, ohne Servernamen und Schrägstriche.",
           "folder": "Ordner innerhalb der Freigabe. Leer lassen, um Backups direkt in der Freigabe zu speichern.",
-          "mac": "Nur nötig, um den Server per Wake-on-LAN zu wecken. Leer lassen, wenn der Server immer läuft."
+          "mac": "Nur nötig, um den Server per Wake-on-LAN zu wecken. Leer lassen, wenn der Server immer läuft.",
+          "port": "SMB-Port des Servers, normalerweise 445."
         }
       }
     }

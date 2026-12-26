@@ -20,15 +20,15 @@ def build_magic_packet(mac: str) -> bytes:
 def send_magic_packet(
     mac: str, broadcast_address: str = DEFAULT_BROADCAST_ADDRESS
 ) -> None:
-    """Send the magic packet to all devices in the local network."""
+    """Send the magic packet to the host via the broadcast address."""
     packet = build_magic_packet(mac)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.sendto(packet, (broadcast_address, WOL_PORT))
 
 
-class ServerWaker:
-    """Make sure the server is ready before it is used."""
+class HostWaker:
+    """Make sure the host is reachable and ready before it is used."""
 
     def __init__(
         self,
@@ -39,7 +39,16 @@ class ServerWaker:
         interval: float = 5,
         resend_after: float = 60,
     ) -> None:
-        """Store the settings, check raises an error if the server is not ready."""
+        """Initialize the waker.
+
+        Args:
+            check: Raises CannotConnect or PathNotFound while the share is not ready.
+            mac: MAC address of the host, None disables Wake-on-LAN.
+            broadcast_address: Where the magic packet is sent.
+            timeout: Seconds to wait for the share before giving up.
+            interval: Seconds between two checks.
+            resend_after: Seconds until the magic packet is sent again.
+        """
         self._check = check
         self._mac = mac
         self._broadcast_address = broadcast_address
@@ -50,14 +59,14 @@ class ServerWaker:
         self.woken_by_us = False
 
     async def async_ensure_ready(self) -> None:
-        """Wake the server if necessary and wait until the share is available."""
+        """Wake the host if necessary and wait until the share is available."""
         async with self._lock:
             try:
                 await self._check()
             except CannotConnect as exc:
                 if self._mac is None:
                     raise CannotConnect(
-                        "The server is not reachable and no MAC address was provided"
+                        "The host is not reachable and no MAC address was provided"
                     ) from exc
             else:
                 return
@@ -85,6 +94,6 @@ class ServerWaker:
                     self.woken_by_us = True
                     return
         except TimeoutError as exc:
-            raise CannotConnect("The server did not become ready in time") from exc
+            raise CannotConnect("The host did not become ready in time") from exc
         except OSError as exc:
             raise CannotConnect(f"Could not send the magic packet: {exc}") from exc
