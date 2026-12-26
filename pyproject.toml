@@ -1,0 +1,30 @@
+[project]
+name = "smb-storage"
+version = "0.1.0"
+requires-python = ">=3.14.2"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "mypy",
+    "pytest-homeassistant-custom-component==0.13.375",
+    "ruff",
+    "smbprotocol==1.18.0",
+]
+
+[tool.uv]
+# HA pins these packages itself, but uv does not know about those pins.
+# Without them, pytest fails with "does not have the attribute 'recover_adapter'".
+constraint-dependencies = [
+    "habluetooth==7.1.2",
+    "bluetooth-auto-recovery==1.6.4",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[[tool.mypy.overrides]]
+# smbprotocol does not ship type information.
+module = ["smbclient.*", "smbprotocol.*"]
+ignore_missing_imports = true
