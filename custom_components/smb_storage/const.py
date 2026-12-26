@@ -5,5 +5,8 @@ from typing import Final
 
 DOMAIN: Final = "smb_storage"
 
+CONF_SHARE: Final = "share"
+CONF_FOLDER: Final = "folder"
+
 
 LOGGER = logging.getLogger(__package__)
