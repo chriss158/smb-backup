@@ -1,0 +1,77 @@
+name: Bug report
+description: Report something that does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please check [Troubleshooting](https://github.com/chriss158/smb-backup#troubleshooting) first.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe what you did, what you expected, and what happened instead.
+    validations:
+      required: true
+
+  - type: input
+    id: integration-version
+    attributes:
+      label: Version of SMB Backup
+      placeholder: 0.9.0
+    validations:
+      required: true
+
+  - type: input
+    id: home-assistant-version
+    attributes:
+      label: Version of Home Assistant
+      description: Shown under **Settings** > **System** > **Info**.
+      placeholder: 2026.12.3
+    validations:
+      required: true
+
+  - type: dropdown
+    id: installation-type
+    attributes:
+      label: Installation type
+      options:
+        - Home Assistant OS
+        - Home Assistant Container
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: host
+    attributes:
+      label: Host with the SMB share
+      placeholder: Unraid, Synology, TrueNAS, Windows 11, ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: wake-on-lan
+    attributes:
+      label: Do you use Wake-on-LAN?
+      options:
+        - "Yes"
+        - "No"
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Enable debug logging as described in [Reporting a problem](https://github.com/chriss158/smb-backup#reporting-a-problem), repeat the action, and paste the lines that contain `smb_backup`.
+
+        **The log can contain hostnames, IP addresses, and names of backups. Remove everything you do not want to publish.**
+      render: text
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Select **Download diagnostics** in the menu of the entry and drag the file into this field.

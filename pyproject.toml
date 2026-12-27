@@ -1,6 +1,7 @@
 [project]
 name = "smb-backup"
-version = "0.9.0"
+# Required but not used, the version of the integration is in manifest.json.
+version = "0"
 requires-python = ">=3.14.2"
 dependencies = []
 
