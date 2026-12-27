@@ -1,10 +1,12 @@
 """Tests for the backup agent."""
 
 import asyncio
+import io
 import json
 import os
 from collections.abc import AsyncIterator, Generator
-from unittest.mock import AsyncMock, MagicMock, patch
+from dataclasses import replace
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 import smbclient
@@ -307,6 +309,88 @@ async def test_live_uploaded_backup_is_listed(
     )
 
     assert await agent.async_list_backups() == [BACKUP]
+
+
+async def test_delete_wakes_the_host_first(hass: HomeAssistant) -> None:
+    """The host is woken before the backup is searched, the archive goes first."""
+    agent = await setup_agent(hass)
+    files = {"Some_file_name": json.dumps(BACKUP.as_dict()).encode()}
+    calls = MagicMock()
+    calls.read_metadata.return_value = files
+
+    with (
+        patch.object(HostWaker, "async_ensure_ready", side_effect=calls.wake),
+        patch.object(SMBStorageClient, "read_metadata", calls.read_metadata),
+        patch.object(SMBStorageClient, "delete", calls.delete),
+    ):
+        await agent.async_delete_backup(BACKUP.backup_id)
+
+    assert calls.mock_calls == [
+        call.wake(),
+        call.read_metadata(),
+        call.delete("Some_file_name.tar"),
+        call.delete("Some_file_name.json"),
+    ]
+
+
+async def test_delete_unknown_backup(
+    hass: HomeAssistant, mock_check: MagicMock
+) -> None:
+    """Nothing is deleted if the ID is unknown."""
+    agent = await setup_agent(hass)
+
+    with (
+        patch.object(SMBStorageClient, "read_metadata", return_value={}),
+        patch.object(SMBStorageClient, "delete") as delete,
+        pytest.raises(BackupNotFound),
+    ):
+        await agent.async_delete_backup("unknown")
+
+    delete.assert_not_called()
+
+
+async def test_failed_delete_keeps_metadata(
+    hass: HomeAssistant, mock_check: MagicMock
+) -> None:
+    """The backup stays listed if its archive cannot be deleted."""
+    agent = await setup_agent(hass)
+    files = {"Some_file_name": json.dumps(BACKUP.as_dict()).encode()}
+
+    with (
+        patch.object(SMBStorageClient, "read_metadata", return_value=files),
+        patch.object(
+            SMBStorageClient, "delete", side_effect=AccessDenied("No write access")
+        ) as delete,
+        pytest.raises(BackupAgentError, match="No write access"),
+    ):
+        await agent.async_delete_backup(BACKUP.backup_id)
+
+    delete.assert_called_once_with("Some_file_name.tar")
+
+
+async def test_live_concurrent_deletes(
+    hass: HomeAssistant, live_folder: SMBStorageClient
+) -> None:
+    """Deleting and listing at the same time do not disturb each other."""
+    agent = await setup_agent(hass, live_folder)
+    backups = [replace(BACKUP, backup_id=f"id{index}") for index in range(6)]
+    for backup in backups:
+        metadata = json.dumps(backup.as_dict()).encode()
+        for extension, content in ((".tar", b"data"), (".json", metadata)):
+            await hass.async_add_executor_job(
+                live_folder.upload,
+                f"{backup.backup_id}{extension}",
+                io.BytesIO(content),
+            )
+
+    async with asyncio.timeout(10):
+        await asyncio.gather(
+            *(agent.async_delete_backup(backup.backup_id) for backup in backups[1:]),
+            *(agent.async_list_backups() for _ in range(5)),
+        )
+
+    names = await hass.async_add_executor_job(live_folder_names, live_folder)
+    assert sorted(names) == ["id0.json", "id0.tar"]
 
 
 async def test_live_cancelled_upload(

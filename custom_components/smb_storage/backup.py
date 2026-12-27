@@ -101,6 +101,7 @@ class SMBBackupAgent(BackupAgent):
         self._hass: HomeAssistant = hass
         self.name: str = entry.title
         self.unique_id: str = entry.entry_id
+        self._lock = asyncio.Lock()
 
     @override
     async def async_download_backup(
@@ -156,7 +157,15 @@ class SMBBackupAgent(BackupAgent):
         **kwargs: Any,
     ) -> None:
         """Delete a backup file from SMB Storage."""
-        raise BackupAgentError("Not implemented yet")
+        data = self._entry.runtime_data
+        with translate_errors():
+            await data.waker.async_ensure_ready()
+            name, _ = await self._async_find_backup(backup_id)
+            async with self._lock:
+                for extension in (".tar", ".json"):
+                    await self._hass.async_add_executor_job(
+                        data.client.delete, f"{name}{extension}"
+                    )
 
     @override
     async def async_list_backups(self, **kwargs: Any) -> list[AgentBackup]:
@@ -172,17 +181,15 @@ class SMBBackupAgent(BackupAgent):
         **kwargs: Any,
     ) -> AgentBackup:
         """Return a backup."""
-        backups = await self._async_read_backups()
-        for backup in backups.values():
-            if backup.backup_id == backup_id:
-                return backup
-        raise BackupNotFound(f"Backup {backup_id} not found")
+        _, backup = await self._async_find_backup(backup_id)
+        return backup
 
     async def _async_read_backups(self) -> dict[str, AgentBackup]:
         """Return all backups by file name without extension, never wake the host."""
         client = self._entry.runtime_data.client
         with translate_errors():
-            files = await self._hass.async_add_executor_job(client.read_metadata)
+            async with self._lock:
+                files = await self._hass.async_add_executor_job(client.read_metadata)
 
         backups: dict[str, AgentBackup] = {}
         for name, content in files.items():
@@ -191,3 +198,10 @@ class SMBBackupAgent(BackupAgent):
             except (ValueError, KeyError, TypeError) as exc:
                 LOGGER.warning("Ignoring invalid metadata file %s.json: %r", name, exc)
         return backups
+
+    async def _async_find_backup(self, backup_id: str) -> tuple[str, AgentBackup]:
+        """Return file name without extension and metadata of a backup."""
+        for name, backup in (await self._async_read_backups()).items():
+            if backup.backup_id == backup_id:
+                return name, backup
+        raise BackupNotFound(f"Backup {backup_id} not found")
