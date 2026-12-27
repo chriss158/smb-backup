@@ -8,7 +8,7 @@ rules:
   appropriate-polling:
     status: exempt
     comment: No polling, the backup list is only read when it is needed.
-  brands: todo
+  brands: done
   common-modules: done
   config-flow-test-coverage: done
   config-flow: done
