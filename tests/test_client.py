@@ -95,6 +95,30 @@ def test_errors_are_translated(
 
 
 @pytest.mark.parametrize(
+    ("remove_error", "logged"),
+    [
+        (None, False),
+        (SMBOSError(NtStatus.STATUS_OBJECT_NAME_NOT_FOUND, "x.partial"), False),
+        (SMBConnectionClosed("Connection lost"), True),
+    ],
+)
+def test_leftover_partial_file_is_logged(
+    caplog: pytest.LogCaptureFixture, remove_error: Exception | None, logged: bool
+) -> None:
+    """A warning names the unfinished file, but only if it may still exist."""
+    with (
+        patch("smbclient.register_session"),
+        patch("smbclient.reset_connection_cache"),
+        patch("smbclient.open_file", side_effect=SMBException("Upload failed")),
+        patch("smbclient.remove", side_effect=remove_error),
+        pytest.raises(SMBStorageError, match="Upload failed"),
+    ):
+        CLIENT.upload("backup.tar", io.BytesIO(b"data"))
+
+    assert ("backup.tar.partial may be left on the share" in caplog.text) is logged
+
+
+@pytest.mark.parametrize(
     ("folder", "path"),
     [("", r"\\nas.example\backup"), ("ha", r"\\nas.example\backup\ha")],
 )

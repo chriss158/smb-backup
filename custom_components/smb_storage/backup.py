@@ -4,6 +4,7 @@ import asyncio
 import io
 import json
 import re
+import time
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
@@ -71,6 +72,7 @@ def translate_errors() -> Generator[None]:
     try:
         yield
     except SMBStorageError as exc:
+        LOGGER.debug("Reporting %s to Home Assistant: %s", type(exc).__name__, exc)
         raise BackupAgentError(str(exc)) from exc
 
 
@@ -124,6 +126,7 @@ class SMBBackupAgent(BackupAgent):
         with translate_errors():
             await data.waker.async_ensure_ready()
             name, _ = await self._async_find_backup(backup_id)
+        LOGGER.debug("%s: Downloading %s.tar", self.name, name)
         return self._async_stream_file(f"{name}.tar")
 
     @override
@@ -144,6 +147,10 @@ class SMBBackupAgent(BackupAgent):
 
         with translate_errors():
             await data.waker.async_ensure_ready()
+            LOGGER.debug(
+                "%s: Uploading %s.tar (%d bytes)", self.name, name, backup.size
+            )
+            started = time.monotonic()
             reader = AsyncIteratorReader(self._hass.loop, await open_stream())
             source = ProgressReader(reader, self._hass.loop, on_progress)
             try:
@@ -158,11 +165,25 @@ class SMBBackupAgent(BackupAgent):
                     data.client.upload, f"{name}.json", io.BytesIO(metadata)
                 )
             except SMBStorageError:
-                with suppress(SMBStorageError):
+                try:
                     await self._hass.async_add_executor_job(
                         data.client.delete, f"{name}.tar"
                     )
+                except SMBStorageError as exc:
+                    LOGGER.warning(
+                        "%s: Could not remove %s.tar after a failed upload, "
+                        "delete it manually: %s",
+                        self.name,
+                        name,
+                        exc,
+                    )
                 raise
+            LOGGER.debug(
+                "%s: Uploaded %s.tar in %.1f s",
+                self.name,
+                name,
+                time.monotonic() - started,
+            )
             await data.cache.async_add(name, backup)
 
     @override
@@ -181,6 +202,7 @@ class SMBBackupAgent(BackupAgent):
                     await self._hass.async_add_executor_job(
                         data.client.delete, f"{name}{extension}"
                     )
+                LOGGER.debug("%s: Deleted %s", self.name, name)
                 await data.cache.async_discard(name)
 
     @override
@@ -210,9 +232,15 @@ class SMBBackupAgent(BackupAgent):
                     files = await self._hass.async_add_executor_job(
                         data.client.read_metadata
                     )
-            except CannotConnect:
+            except CannotConnect as exc:
                 if data.cache.backups is None:
                     raise
+                LOGGER.debug(
+                    "%s: Host is not reachable, using %d cached backups: %s",
+                    self.name,
+                    len(data.cache.backups),
+                    exc,
+                )
                 return data.cache.backups
 
         backups: dict[str, AgentBackup] = {}
@@ -221,6 +249,7 @@ class SMBBackupAgent(BackupAgent):
                 backups[name] = AgentBackup.from_dict(json.loads(content))
             except (ValueError, KeyError, TypeError) as exc:
                 LOGGER.warning("Ignoring invalid metadata file %s.json: %r", name, exc)
+        LOGGER.debug("%s: Found %d backups on the share", self.name, len(backups))
         await data.cache.async_update(backups)
         return backups
 
@@ -250,5 +279,6 @@ class SMBBackupAgent(BackupAgent):
                 yield chunk
             with translate_errors():
                 await download_job
+            LOGGER.debug("%s: Downloaded %s", self.name, name)
         finally:
             writer.abort()

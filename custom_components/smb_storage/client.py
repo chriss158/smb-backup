@@ -1,9 +1,10 @@
 """Blocking SMB client, does not depend on Home Assistant."""
 
 import errno
+import logging
 import shutil
 from collections.abc import Generator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -15,6 +16,8 @@ from smbprotocol.exceptions import (
     SMBOSError,
 )
 from smbprotocol.header import NtStatus
+
+LOGGER = logging.getLogger(__name__)
 
 CHUNK_SIZE = 1024 * 1024
 
@@ -128,8 +131,16 @@ class SMBStorageClient:
                     shutil.copyfileobj(source, file, CHUNK_SIZE)
                 smbclient.replace(partial, target, **options)
             except BaseException:
-                with suppress(Exception):
+                try:
                     smbclient.remove(partial, **options)
+                except (SMBException, OSError, ValueError) as exc:
+                    # Nothing is left behind if the file was never created
+                    if not isinstance(exc, SMBOSError) or exc.errno != errno.ENOENT:
+                        LOGGER.warning(
+                            "Unfinished file %s may be left on the share: %s",
+                            partial,
+                            exc,
+                        )
                 raise
 
     def list_files(self) -> list[str]:

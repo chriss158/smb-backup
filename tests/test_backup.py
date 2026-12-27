@@ -178,6 +178,7 @@ async def test_failed_metadata_removes_archive(
     hass: HomeAssistant,
     mock_check: MagicMock,
     mock_upload: MagicMock,
+    caplog: pytest.LogCaptureFixture,
     delete_error: Exception | None,
 ) -> None:
     """No orphaned archive is left, a failed cleanup does not hide the cause."""
@@ -195,6 +196,7 @@ async def test_failed_metadata_removes_archive(
         )
 
     delete.assert_called_once_with(mock_upload.call_args_list[0].args[0])
+    assert ("delete it manually" in caplog.text) is (delete_error is not None)
 
 
 async def test_upload_without_host(

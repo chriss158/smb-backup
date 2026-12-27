@@ -1,11 +1,14 @@
 """Wake-on-LAN, does not depend on Home Assistant."""
 
 import asyncio
+import logging
 import socket
 import time
 from collections.abc import Awaitable, Callable
 
 from .client import CannotConnect, PathNotFound
+
+LOGGER = logging.getLogger(__name__)
 
 DEFAULT_BROADCAST_ADDRESS = "255.255.255.255"
 WOL_PORT = 9
@@ -68,13 +71,16 @@ class HostWaker:
                     raise CannotConnect(
                         "The host is not reachable and no MAC address was provided"
                     ) from exc
+                LOGGER.info("Host is not reachable, waking it: %s", exc)
             else:
+                LOGGER.debug("Host is already available")
                 return
 
             await self._async_wake(self._mac)
 
     async def _async_wake(self, mac: str) -> None:
         """Send magic packets until the check succeeds."""
+        started = time.monotonic()
         try:
             last_sent: float | None = None
 
@@ -86,12 +92,21 @@ class HostWaker:
                             send_magic_packet, mac, self._broadcast_address
                         )
                         last_sent = now
+                        LOGGER.debug("Magic packet sent to %s", self._broadcast_address)
                     await asyncio.sleep(self._interval)
                     try:
                         await self._check()
-                    except CannotConnect, PathNotFound:
+                    except (CannotConnect, PathNotFound) as exc:
+                        LOGGER.debug(
+                            "Host is not ready after %.0f s: %s",
+                            time.monotonic() - started,
+                            exc,
+                        )
                         continue
                     self.woken_by_us = True
+                    LOGGER.info(
+                        "Host is ready after %.0f s", time.monotonic() - started
+                    )
                     return
         except TimeoutError as exc:
             raise CannotConnect("The host did not become ready in time") from exc

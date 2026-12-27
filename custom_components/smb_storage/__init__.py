@@ -66,6 +66,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) -
 
     entry.async_on_unload(entry.async_on_state_change(async_notify_backup_listeners))
 
+    LOGGER.debug(
+        "Set up %s, Wake-on-LAN is %s, %s cached backups",
+        entry.title,
+        "enabled" if entry.data.get(CONF_MAC) else "disabled",
+        "no" if cache.backups is None else len(cache.backups),
+    )
+
     return True
 
 

@@ -1,6 +1,7 @@
 """Tests for Wake-on-LAN."""
 
 import asyncio
+import logging
 import socket
 from collections.abc import Generator
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -70,6 +71,21 @@ async def test_running_server_is_not_woken(mock_send: MagicMock) -> None:
 
     mock_send.assert_not_called()
     assert not waker.woken_by_us
+
+
+async def test_wake_is_logged_without_mac(
+    mock_send: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The log shows the progress, but never the MAC address."""
+    caplog.set_level(logging.DEBUG)
+    check = AsyncMock(side_effect=[CannotConnect("Off"), PathNotFound("Booting"), None])
+
+    await HostWaker(check, MAC, interval=0).async_ensure_ready()
+
+    assert "waking it: Off" in caplog.text
+    assert "Booting" in caplog.text
+    assert "Host is ready after" in caplog.text
+    assert MAC not in caplog.text
 
 
 async def test_wake_waits_until_share_is_available(mock_send: MagicMock) -> None:
