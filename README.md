@@ -1,5 +1,7 @@
 # SMB Storage
 
+<img src="custom_components/smb_storage/brand/icon@2x.png" alt="SMB Storage icon" width="128">
+
 A custom integration for [Home Assistant](https://www.home-assistant.io) that stores backups on an SMB (Samba) share, even if the host is not always on. When a backup is due, the host is woken up with Wake-on-LAN.
 
 > [!IMPORTANT]
@@ -29,6 +31,8 @@ This integration is made for you if:
 - A user on the host who can read, write, and delete files on the share. A separate user that can only access the backup share is recommended.
 - For Wake-on-LAN: a host with Wake-on-LAN enabled, and its MAC address
 
+<!-- ha-marketplace:exclude-start -->
+
 ## Installation
 
 ### Marketplace
@@ -43,6 +47,8 @@ The [Marketplace](https://www.home-assistant.io/integrations/marketplace/) is pa
 
 1. Copy the folder `custom_components/smb_storage` to the folder `custom_components` in the configuration directory of Home Assistant.
 2. Restart Home Assistant.
+
+<!-- ha-marketplace:exclude-end -->
 
 ## Setup
 
