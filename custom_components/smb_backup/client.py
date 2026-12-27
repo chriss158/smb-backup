@@ -113,7 +113,8 @@ class SMBBackupClient:
             if exc.ntstatus == NtStatus.STATUS_ACCESS_DENIED:
                 raise AccessDenied(str(exc)) from exc
             raise SMBBackupError(str(exc)) from exc
-        except SMBConnectionClosed as exc:
+        except (SMBConnectionClosed, OSError) as exc:
+            # A lost connection can also raise plain socket errors
             raise CannotConnect(str(exc)) from exc
         except SMBException as exc:
             raise SMBBackupError(str(exc)) from exc

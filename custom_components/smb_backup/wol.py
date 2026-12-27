@@ -35,6 +35,7 @@ class HostWaker:
 
     def __init__(
         self,
+        name: str,
         check: Callable[[], Awaitable[None]],
         mac: str | None,
         broadcast_address: str = DEFAULT_BROADCAST_ADDRESS,
@@ -45,6 +46,7 @@ class HostWaker:
         """Initialize the waker.
 
         Args:
+            name: Identifies the host in the log.
             check: Raises CannotConnect or PathNotFound while the share is not ready.
             mac: MAC address of the host, None disables Wake-on-LAN.
             broadcast_address: Where the magic packet is sent.
@@ -52,6 +54,7 @@ class HostWaker:
             interval: Seconds between two checks.
             resend_after: Seconds until the magic packet is sent again.
         """
+        self._name = name
         self._check = check
         self._mac = mac
         self._broadcast_address = broadcast_address
@@ -68,16 +71,20 @@ class HostWaker:
                 await self._check()
             except CannotConnect as exc:
                 if self._mac is None:
-                    raise CannotConnect("No MAC address to wake it") from exc
-                LOGGER.info("Host is not reachable, waking it: %s", exc)
+                    raise CannotConnect(f"{exc} (no MAC address to wake it)") from exc
+                LOGGER.info("%s: Host is not reachable, waking it: %s", self._name, exc)
+                reason = str(exc)
             else:
-                LOGGER.debug("Host is already available")
+                LOGGER.debug("%s: Host is already available", self._name)
                 return
 
-            await self._async_wake(self._mac)
+            await self._async_wake(self._mac, reason)
 
-    async def _async_wake(self, mac: str) -> None:
-        """Send magic packets until the check succeeds."""
+    async def _async_wake(self, mac: str, reason: str) -> None:
+        """Send magic packets until the check succeeds.
+
+        The last reason why the host is not ready is part of the timeout error.
+        """
         started = time.monotonic()
         try:
             last_sent: float | None = None
@@ -90,23 +97,31 @@ class HostWaker:
                             send_magic_packet, mac, self._broadcast_address
                         )
                         last_sent = now
-                        LOGGER.debug("Magic packet sent to %s", self._broadcast_address)
+                        LOGGER.debug(
+                            "%s: Magic packet sent to %s",
+                            self._name,
+                            self._broadcast_address,
+                        )
                     await asyncio.sleep(self._interval)
                     try:
                         await self._check()
                     except (CannotConnect, PathNotFound) as exc:
+                        reason = str(exc)
                         LOGGER.debug(
-                            "Host is not ready after %.0f s: %s",
+                            "%s: Host is not ready after %.0f s: %s",
+                            self._name,
                             time.monotonic() - started,
-                            exc,
+                            reason,
                         )
                         continue
                     self.woken_by_us = True
                     LOGGER.info(
-                        "Host is ready after %.0f s", time.monotonic() - started
+                        "%s: Host is ready after %.0f s",
+                        self._name,
+                        time.monotonic() - started,
                     )
                     return
         except TimeoutError as exc:
-            raise CannotConnect("Not ready in time after waking it") from exc
+            raise CannotConnect(f"Not ready in time after waking it: {reason}") from exc
         except OSError as exc:
             raise CannotConnect(f"Could not send the magic packet: {exc}") from exc

@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any
 from unittest.mock import patch
 
+import pytest
 from homeassistant.components.backup import AddonInfo, Folder
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
@@ -44,6 +45,20 @@ async def test_backups_survive_a_restart(
     await restarted.async_load()
 
     assert restarted.backups == {"file": backup}
+
+
+async def test_unreadable_list_does_not_prevent_the_setup(
+    hass: HomeAssistant, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """The list is unknown, for example if Home Assistant changed the format."""
+    key = f"{DOMAIN}.test"
+    hass_storage[key] = {"version": 1, "key": key, "data": {"file": {"name": "Old"}}}
+    cache = BackupCache(hass, "test")
+
+    await cache.async_load()
+
+    assert cache.backups is None
+    assert f"Ignoring the invalid backup list in {key}" in caplog.text
 
 
 async def test_unchanged_list_is_not_written(hass: HomeAssistant) -> None:

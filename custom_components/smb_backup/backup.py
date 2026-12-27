@@ -161,31 +161,33 @@ class SMBBackupAgent(BackupAgent):
             finally:
                 reader.abort()
 
-            try:
-                await self._hass.async_add_executor_job(
-                    data.client.upload, f"{name}.json", io.BytesIO(metadata)
-                )
-            except SMBBackupError:
+            # Otherwise a list that was read before could replace the new cache
+            async with self._lock:
                 try:
                     await self._hass.async_add_executor_job(
-                        data.client.delete, f"{name}.tar"
+                        data.client.upload, f"{name}.json", io.BytesIO(metadata)
                     )
-                except SMBBackupError as exc:
-                    LOGGER.warning(
-                        "%s: Could not remove %s.tar after a failed upload, "
-                        "delete it manually: %s",
-                        self.name,
-                        name,
-                        exc,
-                    )
-                raise
-            LOGGER.debug(
-                "%s: Uploaded %s.tar in %.1f s",
-                self.name,
-                name,
-                time.monotonic() - started,
-            )
-            await data.cache.async_add(name, backup)
+                except SMBBackupError:
+                    try:
+                        await self._hass.async_add_executor_job(
+                            data.client.delete, f"{name}.tar"
+                        )
+                    except SMBBackupError as exc:
+                        LOGGER.warning(
+                            "%s: Could not remove %s.tar after a failed upload, "
+                            "delete it manually: %s",
+                            self.name,
+                            name,
+                            exc,
+                        )
+                    raise
+                LOGGER.debug(
+                    "%s: Uploaded %s.tar in %.1f s",
+                    self.name,
+                    name,
+                    time.monotonic() - started,
+                )
+                await data.cache.async_add(name, backup)
 
     @override
     async def async_delete_backup(
@@ -249,7 +251,12 @@ class SMBBackupAgent(BackupAgent):
             try:
                 backups[name] = AgentBackup.from_dict(json.loads(content))
             except (ValueError, KeyError, TypeError) as exc:
-                LOGGER.warning("Ignoring invalid metadata file %s.json: %r", name, exc)
+                LOGGER.warning(
+                    "%s: Ignoring invalid metadata file %s.json: %r",
+                    self.name,
+                    name,
+                    exc,
+                )
         LOGGER.debug("%s: Found %d backups on the share", self.name, len(backups))
         await data.cache.async_update(backups)
         return backups
@@ -267,13 +274,19 @@ class SMBBackupAgent(BackupAgent):
                 finally:
                     writer.write(b"")
 
+        started = time.monotonic()
         download_job = self._hass.async_add_executor_job(download)
         try:
             async for chunk in writer:
                 yield chunk
             with self._translate_errors():
                 await download_job
-            LOGGER.debug("%s: Downloaded %s", self.name, name)
+            LOGGER.debug(
+                "%s: Downloaded %s in %.1f s",
+                self.name,
+                name,
+                time.monotonic() - started,
+            )
         finally:
             writer.abort()
 
@@ -307,7 +320,12 @@ class SMBBackupAgent(BackupAgent):
         try:
             yield
         except SMBBackupError as exc:
-            LOGGER.debug("Reporting %s to Home Assistant: %s", type(exc).__name__, exc)
+            LOGGER.debug(
+                "%s: Reporting %s to Home Assistant: %s",
+                self.name,
+                type(exc).__name__,
+                exc,
+            )
             if isinstance(exc, InvalidAuth):
                 self._entry.async_start_reauth(self._hass)
             raise BackupAgentError(

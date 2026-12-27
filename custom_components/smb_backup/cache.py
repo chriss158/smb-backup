@@ -6,7 +6,7 @@ from homeassistant.components.backup import AgentBackup
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN
+from .const import DOMAIN, LOGGER
 
 STORAGE_VERSION = 1
 
@@ -22,13 +22,18 @@ class BackupCache:
         self.backups: dict[str, AgentBackup] | None = None
 
     async def async_load(self) -> None:
-        """Load the backups from disk."""
+        """Load the backups from disk, an unreadable list counts as unknown."""
         data = await self._store.async_load()
         if data is None:
             return
-        self.backups = {
-            name: AgentBackup.from_dict(item) for name, item in data.items()
-        }
+        try:
+            self.backups = {
+                name: AgentBackup.from_dict(item) for name, item in data.items()
+            }
+        except (ValueError, KeyError, TypeError) as exc:
+            LOGGER.warning(
+                "Ignoring the invalid backup list in %s: %r", self._store.key, exc
+            )
 
     async def async_update(self, backups: dict[str, AgentBackup]) -> None:
         """Replace the known backups, write to disk only if they changed."""

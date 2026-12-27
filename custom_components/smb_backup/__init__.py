@@ -64,6 +64,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SMBBackupConfigEntry) ->
     entry.runtime_data = SMBBackupData(
         client=client,
         waker=HostWaker(
+            entry.title,
             async_check,
             entry.data.get(CONF_MAC),
             entry.data.get(CONF_BROADCAST_ADDRESS, DEFAULT_BROADCAST_ADDRESS),

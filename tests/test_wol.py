@@ -4,6 +4,7 @@ import asyncio
 import logging
 import socket
 from collections.abc import Generator
+from itertools import chain, repeat
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -65,7 +66,7 @@ def test_send_magic_packet_uses_broadcast_by_default() -> None:
 
 async def test_running_server_is_not_woken(mock_send: MagicMock) -> None:
     """Nothing is sent if the server is already ready."""
-    waker = HostWaker(AsyncMock(), MAC)
+    waker = HostWaker("NAS", AsyncMock(), MAC)
 
     await waker.async_ensure_ready()
 
@@ -80,18 +81,18 @@ async def test_wake_is_logged_without_mac(
     caplog.set_level(logging.DEBUG)
     check = AsyncMock(side_effect=[CannotConnect("Off"), PathNotFound("Booting"), None])
 
-    await HostWaker(check, MAC, interval=0).async_ensure_ready()
+    await HostWaker("NAS", check, MAC, interval=0).async_ensure_ready()
 
-    assert "waking it: Off" in caplog.text
+    assert "NAS: Host is not reachable, waking it: Off" in caplog.text
     assert "Booting" in caplog.text
-    assert "Host is ready after" in caplog.text
+    assert "NAS: Host is ready after" in caplog.text
     assert MAC not in caplog.text
 
 
 async def test_wake_waits_until_share_is_available(mock_send: MagicMock) -> None:
     """A reachable server without the share is not ready yet."""
     check = AsyncMock(side_effect=[CannotConnect, CannotConnect, PathNotFound, None])
-    waker = HostWaker(check, MAC, "192.0.2.255", interval=0)
+    waker = HostWaker("NAS", check, MAC, "192.0.2.255", interval=0)
 
     await waker.async_ensure_ready()
 
@@ -103,7 +104,7 @@ async def test_wake_waits_until_share_is_available(mock_send: MagicMock) -> None
 async def test_packet_is_sent_again_after_a_while(mock_send: MagicMock) -> None:
     """A lost packet does not mean waiting in vain."""
     check = AsyncMock(side_effect=[CannotConnect, CannotConnect, CannotConnect, None])
-    waker = HostWaker(check, MAC, interval=0, resend_after=0)
+    waker = HostWaker("NAS", check, MAC, interval=0, resend_after=0)
 
     await waker.async_ensure_ready()
 
@@ -111,11 +112,11 @@ async def test_packet_is_sent_again_after_a_while(mock_send: MagicMock) -> None:
 
 
 async def test_without_mac_the_error_is_reported(mock_send: MagicMock) -> None:
-    """Without a MAC address the server is never woken."""
-    check = AsyncMock(side_effect=CannotConnect)
-    waker = HostWaker(check, None)
+    """Without a MAC address the server is never woken, the reason is reported."""
+    check = AsyncMock(side_effect=CannotConnect("Connection refused"))
+    waker = HostWaker("NAS", check, None)
 
-    with pytest.raises(CannotConnect):
+    with pytest.raises(CannotConnect, match="Connection refused"):
         await waker.async_ensure_ready()
 
     check.assert_awaited_once()
@@ -123,11 +124,13 @@ async def test_without_mac_the_error_is_reported(mock_send: MagicMock) -> None:
 
 
 async def test_timeout(mock_send: MagicMock) -> None:
-    """Waiting ends with an error if the server does not become ready."""
-    check = AsyncMock(side_effect=CannotConnect)
-    waker = HostWaker(check, MAC, timeout=0.05, interval=0.01)
+    """Waiting ends with an error that contains the last problem."""
+    check = AsyncMock(
+        side_effect=chain([CannotConnect("Off")], repeat(PathNotFound("No share")))
+    )
+    waker = HostWaker("NAS", check, MAC, timeout=0.05, interval=0.01)
 
-    with pytest.raises(CannotConnect, match="in time"):
+    with pytest.raises(CannotConnect, match="in time .*: No share"):
         await waker.async_ensure_ready()
 
     assert not waker.woken_by_us
@@ -141,7 +144,7 @@ async def test_invalid_auth_is_reported_immediately(
 ) -> None:
     """Waiting does not help against a wrong password."""
     check = AsyncMock(side_effect=results)
-    waker = HostWaker(check, MAC, interval=0)
+    waker = HostWaker("NAS", check, MAC, interval=0)
 
     with pytest.raises(InvalidAuth):
         await waker.async_ensure_ready()
@@ -152,7 +155,7 @@ async def test_invalid_auth_is_reported_immediately(
 async def test_network_error_is_translated(mock_send: MagicMock) -> None:
     """Only client errors are raised, even if the packet cannot be sent."""
     mock_send.side_effect = OSError("Network is unreachable")
-    waker = HostWaker(AsyncMock(side_effect=CannotConnect), MAC, interval=0)
+    waker = HostWaker("NAS", AsyncMock(side_effect=CannotConnect), MAC, interval=0)
 
     with pytest.raises(CannotConnect, match="Network is unreachable"):
         await waker.async_ensure_ready()
@@ -161,7 +164,7 @@ async def test_network_error_is_translated(mock_send: MagicMock) -> None:
 async def test_concurrent_calls_wake_only_once(mock_send: MagicMock) -> None:
     """The second and third call wait for the first one."""
     check = AsyncMock(side_effect=[CannotConnect, None, None, None])
-    waker = HostWaker(check, MAC, interval=0.01)
+    waker = HostWaker("NAS", check, MAC, interval=0.01)
 
     await asyncio.gather(*(waker.async_ensure_ready() for _ in range(3)))
 

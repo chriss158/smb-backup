@@ -388,6 +388,45 @@ async def test_cached_list_does_not_wait_for_the_host(hass: HomeAssistant) -> No
         await hass.async_block_till_done(wait_background_tasks=True)
 
 
+async def test_refresh_during_upload_keeps_the_new_backup(
+    hass: HomeAssistant, mock_check: MagicMock, mock_upload: MagicMock
+) -> None:
+    """A list that was read before the upload finished does not replace it."""
+    agent = await setup_agent(hass)
+    started = threading.Event()
+    answer = threading.Event()
+
+    def read_metadata(client: SMBBackupClient) -> dict[str, bytes]:
+        """Return the old list once the test allows it."""
+        started.set()
+        answer.wait(5)
+        return {}
+
+    with patch.object(SMBBackupClient, "read_metadata", return_value={}):
+        assert await agent.async_list_backups() == []
+
+    with patch.object(SMBBackupClient, "read_metadata", read_metadata):
+        assert await agent.async_list_backups() == []
+        await hass.async_add_executor_job(started.wait, 5)
+        upload = hass.async_create_task(
+            agent.async_upload_backup(
+                open_stream=AsyncMock(return_value=stream(b"data")),
+                backup=BACKUP,
+                on_progress=MagicMock(),
+            )
+        )
+        await asyncio.wait([upload], timeout=0.2)
+        answer.set()
+        await upload
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    with patch.object(
+        SMBBackupClient, "read_metadata", side_effect=CannotConnect("Off")
+    ):
+        assert await agent.async_list_backups() == [BACKUP]
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+
 async def test_failed_refresh_is_logged(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:

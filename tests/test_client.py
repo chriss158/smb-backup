@@ -74,6 +74,7 @@ class FailingSource:
             SMBBackupError,
         ),
         (SMBConnectionClosed("Connection lost"), CannotConnect),
+        (BrokenPipeError("Connection lost"), CannotConnect),
         (SMBException("Unexpected"), SMBBackupError),
     ],
 )
