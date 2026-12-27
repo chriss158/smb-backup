@@ -2563,7 +2563,7 @@ wheels = [
 
 [[package]]
 name = "smb-backup"
-version = "0.1.0"
+version = "0.9.0"
 source = { virtual = "." }
 
 [package.dev-dependencies]
