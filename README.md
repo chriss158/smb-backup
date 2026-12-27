@@ -23,7 +23,7 @@ This integration is made for you if:
 
 ## Requirements
 
-- Home Assistant 2026.10 or newer
+- Home Assistant 2026.12 or newer
 - A host with an SMB share that supports SMB 2 or newer. Tested with Samba on Linux and Unraid, other hosts such as Windows should work as well.
 - A folder on the share, if you do not want to use the share itself. The folder is not created automatically.
 - A user on the host who can read, write, and delete files on the share. A separate user that can only access the backup share is recommended.
@@ -33,7 +33,7 @@ This integration is made for you if:
 
 ### Marketplace
 
-The [Marketplace](https://www.home-assistant.io/integrations/marketplace/) is part of Home Assistant 2026.11 and newer. Adding a repository from a link requires a GitHub account.
+The [Marketplace](https://www.home-assistant.io/integrations/marketplace/) is part of Home Assistant. Adding a repository from a link requires a GitHub account.
 
 1. Go to **Settings** > **Marketplace** and select **Add from link**.
 2. Enter `https://github.com/chriss158/smb-storage` and select **Add**.

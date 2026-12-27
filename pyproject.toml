@@ -7,21 +7,17 @@ dependencies = []
 [dependency-groups]
 dev = [
     "mypy",
-    "pytest-homeassistant-custom-component==0.13.375",
+    "pytest-homeassistant==2026.12.3",
     "ruff",
     "smbprotocol==1.18.0",
 ]
 
-[tool.uv]
-# HA pins these packages itself, but uv does not know about those pins.
-# Without them, pytest fails with "does not have the attribute 'recover_adapter'".
-constraint-dependencies = [
-    "habluetooth==7.1.2",
-    "bluetooth-auto-recovery==1.6.4",
-]
-
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Let Home Assistant install its httpx alias before respx is imported.
+addopts = "-p no:respx"
+pythonpath = ["."]
 testpaths = ["tests"]
 
 [[tool.mypy.overrides]]

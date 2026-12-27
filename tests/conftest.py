@@ -12,11 +12,6 @@ import smbclient
 from custom_components.smb_storage.client import SMBStorageClient
 
 
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
-    """Load custom integrations in every test."""
-
-
 @pytest.fixture
 def live_client(socket_enabled: None) -> SMBStorageClient:
     """Return a client for the local Samba server or skip the test."""

@@ -11,7 +11,7 @@ from homeassistant.const import (
     CONF_USERNAME,
 )
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.smb_storage.client import CHUNK_SIZE, SMBStorageClient
 from custom_components.smb_storage.const import CONF_FOLDER, CONF_SHARE, DOMAIN
