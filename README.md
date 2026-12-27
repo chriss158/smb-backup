@@ -11,7 +11,7 @@
 
 **Store Home Assistant backups on a host that is not always on.**
 
-This custom integration saves backups on an SMB (Samba) share. When a backup is due, the host is woken up with Wake-on-LAN.
+Home Assistant creates the backups. This custom integration adds an SMB (Samba) share as a place to store them, and wakes the host with Wake-on-LAN when it is needed.
 
 <!-- ha-marketplace:exclude-start -->
 
@@ -22,7 +22,7 @@ This custom integration saves backups on an SMB (Samba) share. When a backup is 
 </div>
 
 > [!IMPORTANT]
-> This project is new. Keep a second backup location until you have restored a backup from the share at least once.
+> This integration is new. Home Assistant can store the same backup in several locations, so it is best to keep a second one turned on.
 
 ## Do you need this integration?
 
@@ -98,6 +98,12 @@ After the setup, the share is available as a backup location, but **automatic ba
 To test it, select **Backup now**. If the host is off, it can take a few minutes until the upload starts.
 
 ## How it works
+
+### What the integration does and does not do
+
+The backup system of Home Assistant creates, encrypts, and restores the backups. The schedule, the content of the backups, and how many are kept are also set there, under **Settings** > **System** > **Backups**.
+
+The integration only transfers the finished backups to and from the share, lists them, and deletes them when Home Assistant requests it.
 
 ### When the host is woken up
 
