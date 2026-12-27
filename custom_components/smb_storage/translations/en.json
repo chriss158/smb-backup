@@ -1,21 +1,20 @@
 {
   "config": {
     "abort": {
-      "already_configured": "This folder on this share is already configured."
+      "already_configured": "This folder is already configured."
     },
     "error": {
-      "access_denied": "The user is not allowed to write to this share or folder.",
-      "cannot_connect": "The server could not be reached. Check the host and make sure the server is running.",
-      "invalid_auth": "The server rejected the username or password.",
-      "invalid_broadcast_address": "The broadcast address is invalid. Enter an IPv4 address, for example 192.168.1.255.",
-      "invalid_mac": "The MAC address is invalid. Enter it like this, for example: aa:bb:cc:dd:ee:ff.",
-      "path_not_found": "The share or folder does not exist on the server.",
-      "unknown": "The server reported an unexpected error. Check the logs for details."
+      "access_denied": "No write access to the share or folder.",
+      "cannot_connect": "Host not reachable. Make sure it is running.",
+      "invalid_auth": "Wrong username or password.",
+      "invalid_broadcast_address": "Invalid broadcast address. Example: 192.168.1.255",
+      "invalid_mac": "Invalid MAC address. Example: aa:bb:cc:dd:ee:ff",
+      "path_not_found": "Share or folder not found.",
+      "unknown": "Unexpected error. Check the logs for details."
     },
     "step": {
       "user": {
         "title": "Connect to an SMB share",
-        "description": "Enter the details of the SMB share where Home Assistant should store its backups.",
         "data": {
           "host": "Host",
           "share": "Share",
@@ -24,39 +23,39 @@
           "password": "Password"
         },
         "data_description": {
-          "host": "Hostname or IP address of the server.",
-          "share": "Name of the share, without the server name or slashes.",
-          "folder": "Folder inside the share. Leave empty to store backups directly in the share.",
-          "username": "Use a separate user that can only access the backup share, if possible.",
-          "password": "Password of this user on the server."
+          "host": "Hostname or IP address.",
+          "share": "Name of the share, without the hostname.",
+          "folder": "Existing folder in the share. Leave empty to use the share itself.",
+          "username": "User with write access to the share.",
+          "password": "Password of this user."
         },
         "sections": {
           "wake_on_lan": {
             "name": "Wake-on-LAN",
-            "description": "Only needed if the server is sometimes off and should be woken up for backups.",
+            "description": "Wakes the host for backups if it is turned off.",
             "data": {
               "mac": "MAC address",
               "broadcast_address": "Broadcast address"
             },
             "data_description": {
-              "mac": "MAC address of the server. Leave empty to never wake the server.",
-              "broadcast_address": "Where the Wake-on-LAN packet is sent. Only change this if the server does not wake up, for example to 192.168.1.255."
+              "mac": "Leave empty to never wake the host.",
+              "broadcast_address": "Only change this if the host does not wake up, for example because it is in another VLAN. Example: 192.168.20.255"
             }
           },
           "advanced": {
             "name": "Advanced",
             "data": {
-              "port": "Port"
+              "port": "SMB port"
             },
             "data_description": {
-              "port": "SMB port of the server, usually 445."
+              "port": "Usually 445."
             }
           }
         }
       },
       "reconfigure": {
         "title": "Change the SMB share",
-        "description": "The server has to be running so that the new settings can be checked. Existing backups are not moved.",
+        "description": "The host must be running. Existing backups are not moved.",
         "data": {
           "host": "Host",
           "share": "Share",
@@ -65,32 +64,32 @@
           "password": "Password"
         },
         "data_description": {
-          "host": "Hostname or IP address of the server.",
-          "share": "Name of the share, without the server name or slashes.",
-          "folder": "Folder inside the share. Leave empty to store backups directly in the share.",
-          "username": "Use a separate user that can only access the backup share, if possible.",
-          "password": "The password has to be entered again for every change."
+          "host": "Hostname or IP address.",
+          "share": "Name of the share, without the hostname.",
+          "folder": "Existing folder in the share. Leave empty to use the share itself.",
+          "username": "User with write access to the share.",
+          "password": "Must be entered again for every change."
         },
         "sections": {
           "wake_on_lan": {
             "name": "Wake-on-LAN",
-            "description": "Only needed if the server is sometimes off and should be woken up for backups.",
+            "description": "Wakes the host for backups if it is turned off.",
             "data": {
               "mac": "MAC address",
               "broadcast_address": "Broadcast address"
             },
             "data_description": {
-              "mac": "MAC address of the server. Leave empty to never wake the server.",
-              "broadcast_address": "Where the Wake-on-LAN packet is sent. Only change this if the server does not wake up, for example to 192.168.1.255."
+              "mac": "Leave empty to never wake the host.",
+              "broadcast_address": "Only change this if the host does not wake up, for example because it is in another VLAN. Example: 192.168.20.255"
             }
           },
           "advanced": {
             "name": "Advanced",
             "data": {
-              "port": "Port"
+              "port": "SMB port"
             },
             "data_description": {
-              "port": "SMB port of the server, usually 445."
+              "port": "Usually 445."
             }
           }
         }

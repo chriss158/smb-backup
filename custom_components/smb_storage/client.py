@@ -43,7 +43,7 @@ class SMBStorageError(Exception):
 
 
 class CannotConnect(SMBStorageError):
-    """The server is not reachable."""
+    """The host is not reachable."""
 
 
 class PathNotFound(SMBStorageError):

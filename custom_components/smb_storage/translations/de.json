@@ -1,21 +1,20 @@
 {
   "config": {
     "abort": {
-      "already_configured": "Dieser Ordner auf dieser Freigabe ist bereits eingerichtet."
+      "already_configured": "Dieser Ordner ist bereits eingerichtet."
     },
     "error": {
-      "access_denied": "Der Benutzer darf in diese Freigabe oder diesen Ordner nicht schreiben.",
-      "cannot_connect": "Der Server ist nicht erreichbar. Prüfe den Host und ob der Server läuft.",
-      "invalid_auth": "Der Server hat Benutzername oder Passwort abgelehnt.",
-      "invalid_broadcast_address": "Die Broadcast-Adresse ist ungültig. Gib eine IPv4-Adresse ein, zum Beispiel 192.168.1.255.",
-      "invalid_mac": "Die MAC-Adresse ist ungültig. Gib sie zum Beispiel so ein: aa:bb:cc:dd:ee:ff.",
-      "path_not_found": "Die Freigabe oder der Ordner existiert auf dem Server nicht.",
-      "unknown": "Der Server hat einen unerwarteten Fehler gemeldet. Details stehen im Log."
+      "access_denied": "Kein Schreibzugriff auf die Freigabe oder den Ordner.",
+      "cannot_connect": "Host nicht erreichbar. Prüfe, ob er läuft.",
+      "invalid_auth": "Benutzername oder Passwort ist falsch.",
+      "invalid_broadcast_address": "Ungültige Broadcast-Adresse. Beispiel: 192.168.1.255",
+      "invalid_mac": "Ungültige MAC-Adresse. Beispiel: aa:bb:cc:dd:ee:ff",
+      "path_not_found": "Freigabe oder Ordner nicht gefunden.",
+      "unknown": "Unerwarteter Fehler. Details stehen im Log."
     },
     "step": {
       "user": {
         "title": "Mit einer SMB-Freigabe verbinden",
-        "description": "Gib die Daten der SMB-Freigabe ein, auf der Home Assistant seine Backups speichern soll.",
         "data": {
           "host": "Host",
           "share": "Freigabe",
@@ -24,39 +23,39 @@
           "password": "Passwort"
         },
         "data_description": {
-          "host": "Hostname oder IP-Adresse des Servers.",
-          "share": "Name der Freigabe, ohne Servernamen und Schrägstriche.",
-          "folder": "Ordner innerhalb der Freigabe. Leer lassen, um Backups direkt in der Freigabe zu speichern.",
-          "username": "Empfohlen ist ein eigener Benutzer, der nur auf die Backup-Freigabe zugreifen darf.",
-          "password": "Passwort dieses Benutzers auf dem Server."
+          "host": "Hostname oder IP-Adresse.",
+          "share": "Name der Freigabe, ohne Hostnamen.",
+          "folder": "Vorhandener Ordner in der Freigabe. Leer lassen, um die Freigabe selbst zu verwenden.",
+          "username": "Benutzer mit Schreibzugriff auf die Freigabe.",
+          "password": "Passwort dieses Benutzers."
         },
         "sections": {
           "wake_on_lan": {
             "name": "Wake-on-LAN",
-            "description": "Nur nötig, wenn der Server zeitweise ausgeschaltet ist und für Backups geweckt werden soll.",
+            "description": "Weckt den Host für Backups, wenn er ausgeschaltet ist.",
             "data": {
               "mac": "MAC-Adresse",
               "broadcast_address": "Broadcast-Adresse"
             },
             "data_description": {
-              "mac": "MAC-Adresse des Servers. Leer lassen, um den Server nie zu wecken.",
-              "broadcast_address": "Wohin das Wake-on-LAN-Paket gesendet wird. Nur ändern, wenn der Server nicht aufwacht, zum Beispiel auf 192.168.1.255."
+              "mac": "Leer lassen, um den Host nie zu wecken.",
+              "broadcast_address": "Nur ändern, wenn der Host nicht aufwacht, etwa weil er in einem anderen VLAN ist. Beispiel: 192.168.20.255"
             }
           },
           "advanced": {
             "name": "Erweitert",
             "data": {
-              "port": "Port"
+              "port": "SMB-Port"
             },
             "data_description": {
-              "port": "SMB-Port des Servers, normalerweise 445."
+              "port": "Normalerweise 445."
             }
           }
         }
       },
       "reconfigure": {
         "title": "SMB-Freigabe ändern",
-        "description": "Der Server muss laufen, damit die neuen Einstellungen geprüft werden können. Vorhandene Backups werden nicht verschoben.",
+        "description": "Der Host muss laufen. Vorhandene Backups werden nicht verschoben.",
         "data": {
           "host": "Host",
           "share": "Freigabe",
@@ -65,32 +64,32 @@
           "password": "Passwort"
         },
         "data_description": {
-          "host": "Hostname oder IP-Adresse des Servers.",
-          "share": "Name der Freigabe, ohne Servernamen und Schrägstriche.",
-          "folder": "Ordner innerhalb der Freigabe. Leer lassen, um Backups direkt in der Freigabe zu speichern.",
-          "username": "Empfohlen ist ein eigener Benutzer, der nur auf die Backup-Freigabe zugreifen darf.",
-          "password": "Das Passwort muss bei jeder Änderung neu eingegeben werden."
+          "host": "Hostname oder IP-Adresse.",
+          "share": "Name der Freigabe, ohne Hostnamen.",
+          "folder": "Vorhandener Ordner in der Freigabe. Leer lassen, um die Freigabe selbst zu verwenden.",
+          "username": "Benutzer mit Schreibzugriff auf die Freigabe.",
+          "password": "Muss bei jeder Änderung neu eingegeben werden."
         },
         "sections": {
           "wake_on_lan": {
             "name": "Wake-on-LAN",
-            "description": "Nur nötig, wenn der Server zeitweise ausgeschaltet ist und für Backups geweckt werden soll.",
+            "description": "Weckt den Host für Backups, wenn er ausgeschaltet ist.",
             "data": {
               "mac": "MAC-Adresse",
               "broadcast_address": "Broadcast-Adresse"
             },
             "data_description": {
-              "mac": "MAC-Adresse des Servers. Leer lassen, um den Server nie zu wecken.",
-              "broadcast_address": "Wohin das Wake-on-LAN-Paket gesendet wird. Nur ändern, wenn der Server nicht aufwacht, zum Beispiel auf 192.168.1.255."
+              "mac": "Leer lassen, um den Host nie zu wecken.",
+              "broadcast_address": "Nur ändern, wenn der Host nicht aufwacht, etwa weil er in einem anderen VLAN ist. Beispiel: 192.168.20.255"
             }
           },
           "advanced": {
             "name": "Erweitert",
             "data": {
-              "port": "Port"
+              "port": "SMB-Port"
             },
             "data_description": {
-              "port": "SMB-Port des Servers, normalerweise 445."
+              "port": "Normalerweise 445."
             }
           }
         }

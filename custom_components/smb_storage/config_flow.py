@@ -163,7 +163,7 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
             if not errors:
                 return await self._async_update_entry(entry, user_input)
 
-        # Start with the current settings, but keep the stored password on the server
+        # Start with the current settings, but do not send the password to the browser
         current = {
             key: value for key, value in entry.data.items() if key != CONF_PASSWORD
         }

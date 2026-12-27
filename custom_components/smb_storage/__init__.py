@@ -52,7 +52,7 @@ def create_client(data: Mapping[str, Any]) -> SMBStorageClient:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) -> bool:
-    """Set up SMB Storage from a config entry, the server may be off."""
+    """Set up SMB Storage from a config entry, the host may be off."""
     client = create_client(entry.data)
     cache = BackupCache(hass, entry.entry_id)
     await cache.async_load()
