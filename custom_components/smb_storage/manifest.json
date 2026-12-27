@@ -4,8 +4,14 @@
     "after_dependencies": [
         "backup"
     ],
+    "categories": [
+        "computers_network.nas_servers"
+    ],
     "codeowners": [
         "@chriss158"
+    ],
+    "connectivity": [
+        "network"
     ],
     "config_flow": true,
     "dependencies": [],
