@@ -1,9 +1,136 @@
 # SMB Storage
 
-A custom integration for [Home Assistant](https://www.home-assistant.io) that will store backups on an SMB (Samba) share, such as a NAS or home server. Planned features include optional Wake-on-LAN support for servers that are not always on.
+A custom integration for [Home Assistant](https://www.home-assistant.io) that stores backups on an SMB (Samba) share, even if the host is not always on. When a backup is due, the host is woken up with Wake-on-LAN.
 
-> [!WARNING]
-> This project is in early development and cannot be used yet.
+> [!IMPORTANT]
+> This project is new. Keep a second backup location until you have restored a backup from the share at least once.
+
+## Do you need this integration?
+
+**Probably not, if your NAS or server is always on.** Home Assistant Operating System can store backups on an SMB share without a custom integration. Add the share as [network storage](https://www.home-assistant.io/common-tasks/os/#network-storage) with the usage **Backup**.
+
+This integration is made for you if:
+
+- the host with the share is turned off or asleep for part of the day, or
+- your installation type does not offer network storage, for example Home Assistant Container. Wake-on-LAN is optional, so this also works with a host that is always on.
+
+## Features
+
+- Wakes the host when it is needed and waits until the share is available
+- Never wakes the host just to show the list of backups, the last known list is shown instead
+- Works without Wake-on-LAN if no MAC address is entered
+- Supports several shares or folders at the same time
+
+## Requirements
+
+- Home Assistant 2026.10 or newer
+- A host with an SMB share that supports SMB 2 or newer. Tested with Samba on Linux and Unraid, other hosts such as Windows should work as well.
+- A folder on the share, if you do not want to use the share itself. The folder is not created automatically.
+- A user on the host who can read, write, and delete files on the share. A separate user that can only access the backup share is recommended.
+- For Wake-on-LAN: a host with Wake-on-LAN enabled, and its MAC address
+
+## Installation
+
+### HACS
+
+1. Open [HACS](https://www.hacs.xyz) and add `https://github.com/chriss158/smb-storage` as a [custom repository](https://www.hacs.xyz/docs/faq/custom_repositories/) of the type **Integration**.
+2. Search for **SMB Storage** and download it.
+3. Restart Home Assistant.
+
+### Manual
+
+1. Copy the folder `custom_components/smb_storage` to the folder `custom_components` in the configuration directory of Home Assistant.
+2. Restart Home Assistant.
+
+## Setup
+
+The host must be running during the setup, because the connection is tested.
+
+1. Go to **Settings** > **Devices & services** and select **Add integration**.
+2. Search for **SMB Storage** and fill in the form:
+   - **Host**: Hostname or IP address.
+   - **Share**: Name of the share, without the hostname. For `\\nas\backup`, enter `backup`.
+   - **Folder**: Existing folder in the share, for example `home-assistant`. Leave empty to use the share itself.
+   - **Username** and **Password**: User with write access to the share.
+   - **Wake-on-LAN** > **MAC address**: Leave empty to never wake the host.
+   - **Wake-on-LAN** > **Broadcast address**: Only change this if the host does not wake up. See [Troubleshooting](#the-host-does-not-wake-up).
+   - **Advanced** > **SMB port**: Usually 445.
+3. Go to **Settings** > **System** > **Backups** and select the new location in the backup settings.
+
+<img src="images/setup.png" alt="Setup dialog with example values and the Wake-on-LAN section expanded" width="400">
+
+If several Home Assistant instances use the same share, give each of them its own folder.
+
+To change the settings later, select **Reconfigure** in the menu of the entry. Existing backups are not moved.
+
+## How it works
+
+### When the host is woken up
+
+The host is woken up to store, download, restore, or delete a backup. This includes old backups that Home Assistant deletes automatically. The integration then waits up to 5 minutes until the share is available.
+
+The host is not shut down afterwards. Use the power settings of the host for that.
+
+### The list of backups
+
+The last known list is shown immediately. If the host is running, it is updated in the background, so changes made directly on the share appear the next time you open the page.
+
+### Files on the share
+
+Each backup consists of two files with the same name:
+
+- `.tar`: The backup itself, in the normal format of Home Assistant.
+- `.json`: Information about the backup, such as its name and date. Without this file, the backup does not appear in the list.
+
+A file ending in `.partial` is an unfinished upload. If one is left behind after the connection was lost, it can be deleted.
+
+## Restoring without this integration
+
+The integration is not needed to restore a backup, for example on a new installation. Copy the `.tar` file from the share and upload it to Home Assistant.
+
+Encrypted backups also require the encryption key. Keep the [backup emergency kit](https://www.home-assistant.io/more-info/backup-emergency-kit/) in a safe place outside of Home Assistant.
+
+## Known limitations
+
+- The host must be running when you add or change an entry.
+- SMB 1 and shares without a username and password are not supported.
+- The integration cannot shut down the host.
+- Restoring or downloading a backup can take several minutes to start if the host has to be woken up first.
+
+## Troubleshooting
+
+### The host does not wake up
+
+- Check that Wake-on-LAN is enabled in the BIOS or UEFI and in the operating system of the host.
+- Check the MAC address. It must belong to the network adapter that is connected to the network, usually by cable.
+- If the host is in another subnet or VLAN, enter the broadcast address of that network, for example `192.168.20.255`. The router must also forward these packets, which many routers block by default.
+- If Home Assistant runs in a Docker container, use the host network. Broadcasts usually do not leave a bridge network.
+
+### A backup fails
+
+The reason is shown under **Settings** > **System** > **Logs**:
+
+- **Host not reachable**: The host is off, was not ready within 5 minutes, or blocks the SMB port.
+- **Wrong username or password**: Home Assistant asks for new credentials under **Settings**.
+- **Share, folder, or file not found**: Check the names of the share and the folder.
+- **No access to the share or folder**: The user needs permission to read, write, and delete files.
+
+### Reporting a problem
+
+1. Go to **Settings** > **Devices & services** > **SMB Storage** and select **Enable debug logging**.
+2. Repeat the action that fails, then disable debug logging again to download the log.
+3. Select **Download diagnostics** in the menu of the entry.
+4. Open an [issue](https://github.com/chriss158/smb-storage/issues) and attach both files.
+
+Host, username, password, and MAC address are removed from the diagnostics, but **not from the log**. The log can contain hostnames, IP addresses, and names of backups. Check it before you upload it.
+
+## Removal
+
+1. Go to **Settings** > **Devices & services** > **SMB Storage** and delete the entry.
+2. Remove the integration in HACS, or delete the folder `custom_components/smb_storage`.
+3. Restart Home Assistant.
+
+The backups on the share are not deleted.
 
 ## License
 
