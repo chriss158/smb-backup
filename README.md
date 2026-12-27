@@ -77,13 +77,22 @@ The host must be running during the setup, because the connection is tested.
    - **Wake-on-LAN** > **MAC address**: Leave empty to never wake the host.
    - **Wake-on-LAN** > **Broadcast address**: Only change this if the host does not wake up. See [Troubleshooting](#the-host-does-not-wake-up).
    - **Advanced** > **SMB port**: Usually 445.
-3. Go to **Settings** > **System** > **Backups** and select the new location in the backup settings.
 
 <img src="images/setup.png" alt="Setup dialog with example values and the Wake-on-LAN section expanded" width="400">
 
 If several Home Assistant instances use the same share, give each of them its own folder.
 
 To change the settings later, select **Reconfigure** in the menu of the entry. Existing backups are not moved.
+
+## Turn on the backup location
+
+After the setup, the share is available as a backup location, but **automatic backups do not use it yet**:
+
+1. Go to **Settings** > **System** > **Backups**.
+2. Select **Configure backup settings**. If automatic backups have never been set up, select **Set up backups** instead and follow the steps.
+3. Under **Locations**, turn on **SMB Backup**. If you have added several shares or folders, the path is shown as well, for example **SMB Backup: \\\\nas\backup\home-assistant**.
+
+To test it, select **Backup now**. If the host is off, it can take a few minutes until the upload starts.
 
 ## How it works
 
@@ -155,6 +164,10 @@ Host, username, password, and MAC address are removed from the diagnostics, but 
 3. Restart Home Assistant.
 
 The backups on the share are not deleted.
+
+## Contributing
+
+Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) describes how to set up a development environment.
 
 ## License
 
