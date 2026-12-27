@@ -4,6 +4,7 @@
 
 # SMB Backup for Home Assistant
 
+[![Release](https://img.shields.io/github/v/release/chriss158/smb-backup)](https://github.com/chriss158/smb-backup/releases)
 [![Tests](https://github.com/chriss158/smb-backup/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/chriss158/smb-backup/actions/workflows/test.yml)
 [![Home Assistant 2026.12 or later](https://img.shields.io/badge/Home%20Assistant-2026.12%2B-18BCF2)](https://www.home-assistant.io)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
