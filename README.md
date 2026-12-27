@@ -1,8 +1,12 @@
+<div align="center">
+
+<img src="custom_components/smb_storage/brand/icon@2x.png" alt="SMB Storage icon" width="160">
+
 # SMB Storage
 
-<img src="custom_components/smb_storage/brand/icon@2x.png" alt="SMB Storage icon" width="128">
-
 A custom integration for [Home Assistant](https://www.home-assistant.io) that stores backups on an SMB (Samba) share, even if the host is not always on. When a backup is due, the host is woken up with Wake-on-LAN.
+
+</div>
 
 > [!IMPORTANT]
 > This project is new. Keep a second backup location until you have restored a backup from the share at least once.
