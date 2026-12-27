@@ -1,4 +1,21 @@
 {
+  "exceptions": {
+    "access_denied": {
+      "message": "No access to the share or folder."
+    },
+    "cannot_connect": {
+      "message": "Host not reachable: {error}"
+    },
+    "invalid_auth": {
+      "message": "Wrong username or password."
+    },
+    "path_not_found": {
+      "message": "Share, folder, or file not found."
+    },
+    "unknown": {
+      "message": "Unexpected error: {error}"
+    }
+  },
   "config": {
     "abort": {
       "already_configured": "This folder is already configured."

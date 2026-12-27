@@ -1,4 +1,21 @@
 {
+  "exceptions": {
+    "access_denied": {
+      "message": "Kein Zugriff auf die Freigabe oder den Ordner."
+    },
+    "cannot_connect": {
+      "message": "Host nicht erreichbar: {error}"
+    },
+    "invalid_auth": {
+      "message": "Benutzername oder Passwort ist falsch."
+    },
+    "path_not_found": {
+      "message": "Freigabe, Ordner oder Datei nicht gefunden."
+    },
+    "unknown": {
+      "message": "Unerwarteter Fehler: {error}"
+    }
+  },
   "config": {
     "abort": {
       "already_configured": "Dieser Ordner ist bereits eingerichtet."

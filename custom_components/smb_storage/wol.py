@@ -68,9 +68,7 @@ class HostWaker:
                 await self._check()
             except CannotConnect as exc:
                 if self._mac is None:
-                    raise CannotConnect(
-                        "The host is not reachable and no MAC address was provided"
-                    ) from exc
+                    raise CannotConnect("No MAC address to wake it") from exc
                 LOGGER.info("Host is not reachable, waking it: %s", exc)
             else:
                 LOGGER.debug("Host is already available")
@@ -109,6 +107,6 @@ class HostWaker:
                     )
                     return
         except TimeoutError as exc:
-            raise CannotConnect("The host did not become ready in time") from exc
+            raise CannotConnect("Not ready in time after waking it") from exc
         except OSError as exc:
             raise CannotConnect(f"Could not send the magic packet: {exc}") from exc

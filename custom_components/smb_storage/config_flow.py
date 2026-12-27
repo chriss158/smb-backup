@@ -26,10 +26,6 @@ from homeassistant.helpers.selector import (
 from . import create_client
 from .cache import BackupCache
 from .client import (
-    AccessDenied,
-    CannotConnect,
-    InvalidAuth,
-    PathNotFound,
     SMBStorageError,
 )
 from .const import (
@@ -87,14 +83,6 @@ DATA_SCHEMA = probatio.Schema(
         ),
     }
 )
-
-# Client errors and the keys of their messages in the translation files
-CONNECTION_ERRORS: dict[type[SMBStorageError], str] = {
-    CannotConnect: "cannot_connect",
-    InvalidAuth: "invalid_auth",
-    PathNotFound: "path_not_found",
-    AccessDenied: "access_denied",
-}
 
 
 def generate_title(data: Mapping[str, Any]) -> str:
@@ -252,11 +240,9 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
             await self.hass.async_add_executor_job(client.check)
         except SMBStorageError as exc:
             LOGGER.debug("Connection error: %s", exc)
-            for error_type, error_str in CONNECTION_ERRORS.items():
-                if isinstance(exc, error_type):
-                    return {"base": error_str}
-            LOGGER.exception("Unexpected error while testing the connection")
-            return {"base": "unknown"}
+            if exc.translation_key == "unknown":
+                LOGGER.exception("Unexpected error while testing the connection")
+            return {"base": exc.translation_key}
 
         return {}
 

@@ -41,21 +41,31 @@ class Writable(Protocol):
 class SMBStorageError(Exception):
     """Base class for all client errors."""
 
+    translation_key = "unknown"
+
 
 class CannotConnect(SMBStorageError):
     """The host is not reachable."""
+
+    translation_key = "cannot_connect"
 
 
 class PathNotFound(SMBStorageError):
     """The share, folder or file does not exist."""
 
+    translation_key = "path_not_found"
+
 
 class InvalidAuth(SMBStorageError):
     """Invalid username or password."""
 
+    translation_key = "invalid_auth"
+
 
 class AccessDenied(SMBStorageError):
     """The user is not allowed to access or change the path."""
+
+    translation_key = "access_denied"
 
 
 @dataclass(frozen=True)

@@ -28,6 +28,7 @@ from custom_components.smb_storage.client import (
     AccessDenied,
     CannotConnect,
     InvalidAuth,
+    PathNotFound,
     SMBStorageClient,
     SMBStorageError,
     Writable,
@@ -175,7 +176,7 @@ async def test_upload_error_is_translated(
     agent = await setup_agent(hass)
     mock_upload.side_effect = AccessDenied("No write access")
 
-    with pytest.raises(BackupAgentError, match="No write access"):
+    with pytest.raises(BackupAgentError, match="No access"):
         await agent.async_upload_backup(
             open_stream=AsyncMock(return_value=stream(b"data")),
             backup=BACKUP,
@@ -183,6 +184,35 @@ async def test_upload_error_is_translated(
         )
 
     mock_upload.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (CannotConnect("Details"), "Host not reachable: Details"),
+        (InvalidAuth("Details"), "Wrong username or password"),
+        (PathNotFound("Details"), "Share, folder, or file not found"),
+        (AccessDenied("Details"), "No access to the share or folder"),
+        (SMBStorageError("Details"), "Unexpected error: Details"),
+    ],
+)
+async def test_errors_have_readable_messages(
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+    error: SMBStorageError,
+    message: str,
+) -> None:
+    """The user sees a clear message, the details are always in the log."""
+    agent = await setup_agent(hass)
+
+    with (
+        patch.object(SMBStorageClient, "read_metadata", side_effect=error),
+        pytest.raises(BackupAgentError) as exc_info,
+    ):
+        await agent.async_list_backups()
+
+    assert str(exc_info.value) == message
+    assert f"{type(error).__name__} to Home Assistant: Details" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -372,7 +402,7 @@ async def test_failed_refresh_is_logged(
         assert await agent.async_list_backups() == []
         await hass.async_block_till_done(wait_background_tasks=True)
 
-    assert "Could not update the backup list: No read access" in caplog.text
+    assert "Could not update the backup list: No access" in caplog.text
 
 
 async def test_live_cache_follows_upload_and_delete(
@@ -489,7 +519,7 @@ async def test_failed_delete_keeps_metadata(
         patch.object(
             SMBStorageClient, "delete", side_effect=AccessDenied("No write access")
         ) as delete,
-        pytest.raises(BackupAgentError, match="No write access"),
+        pytest.raises(BackupAgentError, match="No access"),
     ):
         await agent.async_delete_backup(BACKUP.backup_id)
 

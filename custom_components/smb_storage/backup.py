@@ -310,4 +310,8 @@ class SMBBackupAgent(BackupAgent):
             LOGGER.debug("Reporting %s to Home Assistant: %s", type(exc).__name__, exc)
             if isinstance(exc, InvalidAuth):
                 self._entry.async_start_reauth(self._hass)
-            raise BackupAgentError(str(exc)) from exc
+            raise BackupAgentError(
+                translation_domain=DOMAIN,
+                translation_key=exc.translation_key,
+                translation_placeholders={"error": str(exc)},
+            ) from exc
