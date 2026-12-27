@@ -7,5 +7,10 @@
             "source.organizeImports.ruff": "explicit"
         }
     },
-    "python.analysis.importFormat": "relative"
+    "python.analysis.importFormat": "relative",
+    "python.analysis.exclude": [
+        "config",
+        "**/.*",
+        "**/__pycache__"
+    ]
 }

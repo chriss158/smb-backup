@@ -74,7 +74,7 @@ class SMBStorageClient:
         )
 
     @contextmanager
-    def _connect(self) -> Generator[dict[str, Any]]:
+    def _connect(self, timeout: int = 10) -> Generator[dict[str, Any]]:
         """Open a session and yield the arguments for smbclient calls."""
         cache: dict[str, Any] = {}
         try:
@@ -83,7 +83,7 @@ class SMBStorageClient:
                 username=self.username,
                 password=self.password,
                 port=self.port,
-                connection_timeout=10,
+                connection_timeout=timeout,
                 connection_cache=cache,
             )
             yield {"port": self.port, "connection_cache": cache}
@@ -154,7 +154,7 @@ class SMBStorageClient:
     def read_metadata(self) -> dict[str, bytes]:
         """Return the metadata of all backups by file name without extension."""
         metadata: dict[str, bytes] = {}
-        with self._connect() as options:
+        with self._connect(timeout=3) as options:
             names = set(smbclient.listdir(self._root, **options))
             for name in names:
                 stem = name.removesuffix(".json")

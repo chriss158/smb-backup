@@ -31,7 +31,7 @@ from homeassistant.util.async_iterator import (
 )
 
 from . import SMBStorageConfigEntry
-from .client import Readable, SMBStorageError
+from .client import CannotConnect, Readable, SMBStorageError
 from .const import DATA_BACKUP_AGENT_LISTENERS, DOMAIN, LOGGER
 
 
@@ -163,6 +163,7 @@ class SMBBackupAgent(BackupAgent):
                         data.client.delete, f"{name}.tar"
                     )
                 raise
+            await data.cache.async_add(name, backup)
 
     @override
     async def async_delete_backup(
@@ -180,6 +181,7 @@ class SMBBackupAgent(BackupAgent):
                     await self._hass.async_add_executor_job(
                         data.client.delete, f"{name}{extension}"
                     )
+                await data.cache.async_discard(name)
 
     @override
     async def async_list_backups(self, **kwargs: Any) -> list[AgentBackup]:
@@ -200,10 +202,18 @@ class SMBBackupAgent(BackupAgent):
 
     async def _async_read_backups(self) -> dict[str, AgentBackup]:
         """Return all backups by file name without extension, never wake the host."""
-        client = self._entry.runtime_data.client
+        data = self._entry.runtime_data
+
         with translate_errors():
-            async with self._lock:
-                files = await self._hass.async_add_executor_job(client.read_metadata)
+            try:
+                async with self._lock:
+                    files = await self._hass.async_add_executor_job(
+                        data.client.read_metadata
+                    )
+            except CannotConnect:
+                if data.cache.backups is None:
+                    raise
+                return data.cache.backups
 
         backups: dict[str, AgentBackup] = {}
         for name, content in files.items():
@@ -211,6 +221,7 @@ class SMBBackupAgent(BackupAgent):
                 backups[name] = AgentBackup.from_dict(json.loads(content))
             except (ValueError, KeyError, TypeError) as exc:
                 LOGGER.warning("Ignoring invalid metadata file %s.json: %r", name, exc)
+        await data.cache.async_update(backups)
         return backups
 
     async def _async_find_backup(self, backup_id: str) -> tuple[str, AgentBackup]:

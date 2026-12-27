@@ -42,3 +42,15 @@ class BackupCache:
     async def async_remove(self) -> None:
         """Delete the file."""
         await self._store.async_remove()
+
+    async def async_add(self, name: str, backup: AgentBackup) -> None:
+        """Add an uploaded backup, unless the list is still unknown."""
+        if self.backups is not None:
+            await self.async_update({**self.backups, name: backup})
+
+    async def async_discard(self, name: str) -> None:
+        """Forget a deleted backup, unless the list is still unknown."""
+        if self.backups is not None:
+            await self.async_update(
+                {n: b for n, b in self.backups.items() if n != name}
+            )

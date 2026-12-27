@@ -257,6 +257,63 @@ async def test_list_never_wakes_the_host(hass: HomeAssistant) -> None:
     ensure_ready.assert_not_called()
 
 
+async def test_cached_list_while_the_host_is_off(hass: HomeAssistant) -> None:
+    """The last known backups are shown, the host is not woken."""
+    agent = await setup_agent(hass)
+    files = {"Some_file_name": json.dumps(BACKUP.as_dict()).encode()}
+
+    with (
+        patch.object(
+            SMBStorageClient,
+            "read_metadata",
+            side_effect=[files, CannotConnect("Off"), CannotConnect("Off")],
+        ),
+        patch.object(HostWaker, "async_ensure_ready") as ensure_ready,
+    ):
+        assert await agent.async_list_backups() == [BACKUP]
+        assert await agent.async_list_backups() == [BACKUP]
+        assert await agent.async_get_backup(BACKUP.backup_id) == BACKUP
+
+    ensure_ready.assert_not_called()
+
+
+async def test_cache_does_not_hide_other_errors(hass: HomeAssistant) -> None:
+    """Only a host that is off is expected, everything else is reported."""
+    agent = await setup_agent(hass)
+
+    with patch.object(
+        SMBStorageClient,
+        "read_metadata",
+        side_effect=[{}, AccessDenied("No read access")],
+    ):
+        assert await agent.async_list_backups() == []
+        with pytest.raises(BackupAgentError, match="No read access"):
+            await agent.async_list_backups()
+
+
+async def test_live_cache_follows_upload_and_delete(
+    hass: HomeAssistant, live_folder: SMBStorageClient
+) -> None:
+    """The cached list is up to date even if the host is turned off right away."""
+    agent = await setup_agent(hass, live_folder)
+    offline = patch.object(
+        SMBStorageClient, "read_metadata", side_effect=CannotConnect("Off")
+    )
+    assert await agent.async_list_backups() == []
+
+    await agent.async_upload_backup(
+        open_stream=AsyncMock(return_value=stream(b"data")),
+        backup=BACKUP,
+        on_progress=MagicMock(),
+    )
+    with offline:
+        assert await agent.async_list_backups() == [BACKUP]
+
+    await agent.async_delete_backup(BACKUP.backup_id)
+    with offline:
+        assert await agent.async_list_backups() == []
+
+
 async def test_get_backup(hass: HomeAssistant) -> None:
     """A backup is found by its ID, which differs from the file name."""
     agent = await setup_agent(hass)
