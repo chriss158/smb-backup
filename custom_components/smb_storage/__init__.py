@@ -6,6 +6,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
+    CONF_BROADCAST_ADDRESS,
     CONF_HOST,
     CONF_MAC,
     CONF_PASSWORD,
@@ -16,8 +17,14 @@ from homeassistant.core import HomeAssistant
 
 from .cache import BackupCache
 from .client import SMBStorageClient
-from .const import CONF_FOLDER, CONF_SHARE, DATA_BACKUP_AGENT_LISTENERS, DOMAIN, LOGGER
-from .wol import HostWaker
+from .const import (
+    CONF_FOLDER,
+    CONF_SHARE,
+    DATA_BACKUP_AGENT_LISTENERS,
+    DOMAIN,
+    LOGGER,
+)
+from .wol import DEFAULT_BROADCAST_ADDRESS, HostWaker
 
 
 @dataclass
@@ -56,7 +63,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) -
 
     entry.runtime_data = SMBStorageData(
         client=client,
-        waker=HostWaker(async_check, entry.data.get(CONF_MAC)),
+        waker=HostWaker(
+            async_check,
+            entry.data.get(CONF_MAC),
+            entry.data.get(CONF_BROADCAST_ADDRESS, DEFAULT_BROADCAST_ADDRESS),
+        ),
         cache=cache,
     )
 

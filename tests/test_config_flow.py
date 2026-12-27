@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from homeassistant.config_entries import SOURCE_USER, ConfigFlowResult
 from homeassistant.const import (
+    CONF_BROADCAST_ADDRESS,
     CONF_HOST,
     CONF_MAC,
     CONF_PASSWORD,
@@ -66,6 +67,7 @@ async def test_create_entry_with_all_fields(hass: HomeAssistant) -> None:
             CONF_PORT: 1445,
             CONF_FOLDER: "ha",
             CONF_MAC: "AA-BB-CC-DD-EE-FF",
+            CONF_BROADCAST_ADDRESS: " 192.0.2.255 ",
         },
     )
 
@@ -76,6 +78,7 @@ async def test_create_entry_with_all_fields(hass: HomeAssistant) -> None:
         CONF_PORT: 1445,
         CONF_FOLDER: "ha",
         CONF_MAC: "aa:bb:cc:dd:ee:ff",
+        CONF_BROADCAST_ADDRESS: "192.0.2.255",
     }
 
 
@@ -85,7 +88,12 @@ async def test_create_entry_without_optional_fields(hass: HomeAssistant) -> None
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == r"\\nas.example\backup"
-    assert result["data"] == {**USER_INPUT, CONF_PORT: 445, CONF_FOLDER: ""}
+    assert result["data"] == {
+        **USER_INPUT,
+        CONF_PORT: 445,
+        CONF_FOLDER: "",
+        CONF_BROADCAST_ADDRESS: "255.255.255.255",
+    }
 
 
 async def test_connection_is_checked_with_user_input(
@@ -155,6 +163,24 @@ async def test_invalid_mac_can_be_corrected(
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_MAC] == "aa:bb:cc:dd:ee:ff"
+
+
+@pytest.mark.parametrize("address", ["invalid", "192.0.2", "192.0.2.256", "::1"])
+async def test_invalid_broadcast_address_can_be_corrected(
+    hass: HomeAssistant, mock_check: MagicMock, address: str
+) -> None:
+    """Only IPv4 addresses are accepted and the user can try again."""
+    result = await submit_form(hass, {**USER_INPUT, CONF_BROADCAST_ADDRESS: address})
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_BROADCAST_ADDRESS: "invalid_broadcast_address"}
+    mock_check.assert_not_called()
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_BROADCAST_ADDRESS: "192.0.2.255"}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
 @pytest.mark.parametrize("optional_input", [{}, {CONF_FOLDER: "ha"}])

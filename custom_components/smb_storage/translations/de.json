@@ -7,6 +7,7 @@
       "access_denied": "Der Benutzer darf in diese Freigabe oder diesen Ordner nicht schreiben.",
       "cannot_connect": "Der Server ist nicht erreichbar. Prüfe den Host und ob der Server läuft.",
       "invalid_auth": "Der Server hat Benutzername oder Passwort abgelehnt.",
+      "invalid_broadcast_address": "Gib eine gültige IPv4-Adresse ein, zum Beispiel 192.168.1.255.",
       "invalid_mac": "Gib eine gültige MAC-Adresse ein, zum Beispiel aa:bb:cc:dd:ee:ff.",
       "path_not_found": "Die Freigabe oder der Ordner existiert auf dem Server nicht.",
       "unknown": "Der Server hat einen unerwarteten Fehler gemeldet. Details stehen im Log."
@@ -22,6 +23,7 @@
           "share": "Freigabe",
           "folder": "Ordner",
           "mac": "MAC-Adresse",
+          "broadcast_address": "Broadcast-Adresse",
           "port": "Port"
         },
         "data_description": {
@@ -31,6 +33,31 @@
           "share": "Name der Freigabe, ohne Servernamen und Schrägstriche.",
           "folder": "Ordner innerhalb der Freigabe. Leer lassen, um Backups direkt in der Freigabe zu speichern.",
           "mac": "Nur nötig, um den Server per Wake-on-LAN zu wecken. Leer lassen, wenn der Server immer läuft.",
+          "broadcast_address": "Wohin das Wake-on-LAN-Paket gesendet wird. Nur ändern, wenn der Server nicht aufwacht, zum Beispiel auf 192.168.1.255.",
+          "port": "SMB-Port des Servers, normalerweise 445."
+        }
+      },
+      "reconfigure": {
+        "title": "SMB-Freigabe ändern",
+        "description": "Der Server muss laufen, damit die neuen Einstellungen geprüft werden können. Vorhandene Backups werden nicht verschoben.",
+        "data": {
+          "host": "Host",
+          "username": "Benutzername",
+          "password": "Passwort",
+          "share": "Freigabe",
+          "folder": "Ordner",
+          "mac": "MAC-Adresse",
+          "broadcast_address": "Broadcast-Adresse",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "Hostname oder IP-Adresse des Servers.",
+          "username": "Empfohlen ist ein eigener Benutzer, der nur auf die Backup-Freigabe zugreifen darf.",
+          "password": "Das Passwort muss bei jeder Änderung neu eingegeben werden.",
+          "share": "Name der Freigabe, ohne Servernamen und Schrägstriche.",
+          "folder": "Ordner innerhalb der Freigabe. Leer lassen, um Backups direkt in der Freigabe zu speichern.",
+          "mac": "Nur nötig, um den Server per Wake-on-LAN zu wecken. Leer lassen, wenn der Server immer läuft.",
+          "broadcast_address": "Wohin das Wake-on-LAN-Paket gesendet wird. Nur ändern, wenn der Server nicht aufwacht, zum Beispiel auf 192.168.1.255.",
           "port": "SMB-Port des Servers, normalerweise 445."
         }
       }

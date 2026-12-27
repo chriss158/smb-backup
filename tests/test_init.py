@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_MAC
+from homeassistant.const import CONF_BROADCAST_ADDRESS, CONF_MAC
 from homeassistant.core import HomeAssistant
 
 from custom_components.smb_storage.client import CannotConnect, SMBStorageClient
@@ -41,9 +41,19 @@ async def test_client_uses_entry_data(hass: HomeAssistant) -> None:
     )
 
 
-async def test_waker_uses_client_and_mac(hass: HomeAssistant) -> None:
+@pytest.mark.parametrize(
+    ("data", "address"),
+    [
+        # Entries created by the first versions do not contain an address
+        ({}, "255.255.255.255"),
+        ({CONF_BROADCAST_ADDRESS: "192.0.2.255"}, "192.0.2.255"),
+    ],
+)
+async def test_waker_uses_entry_data(
+    hass: HomeAssistant, data: dict[str, str], address: str
+) -> None:
     """The waker checks the share and wakes the configured MAC address."""
-    entry = await setup_entry(hass, {**ENTRY_DATA, CONF_MAC: MAC})
+    entry = await setup_entry(hass, {**ENTRY_DATA, CONF_MAC: MAC, **data})
     waker = entry.runtime_data.waker
 
     with (
@@ -56,7 +66,7 @@ async def test_waker_uses_client_and_mac(hass: HomeAssistant) -> None:
         await waker.async_ensure_ready()
 
     assert check.call_count == 2
-    send.assert_called_once_with(MAC, "255.255.255.255")
+    send.assert_called_once_with(MAC, address)
 
 
 async def test_without_mac_the_server_is_not_woken(hass: HomeAssistant) -> None:

@@ -1,11 +1,13 @@
 """Config flow to configure the SMB Storage integration."""
 
 import re
+from ipaddress import IPv4Address
 from typing import Any, override
 
 import probatio
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import (
+    CONF_BROADCAST_ADDRESS,
     CONF_HOST,
     CONF_MAC,
     CONF_PASSWORD,
@@ -33,6 +35,7 @@ from .const import (
     DOMAIN,
     LOGGER,
 )
+from .wol import DEFAULT_BROADCAST_ADDRESS
 
 DATA_SCHEMA = probatio.Schema(
     {
@@ -44,6 +47,9 @@ DATA_SCHEMA = probatio.Schema(
         probatio.Required(CONF_SHARE): str,
         probatio.Optional(CONF_FOLDER, default=""): str,
         probatio.Optional(CONF_MAC): str,
+        probatio.Optional(
+            CONF_BROADCAST_ADDRESS, default=DEFAULT_BROADCAST_ADDRESS
+        ): str,
         probatio.Required(CONF_PORT, default=445): int,
     }
 )
@@ -111,6 +117,13 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
                 user_input[CONF_MAC] = normalize_mac(mac)
             except ValueError:
                 return {CONF_MAC: "invalid_mac"}
+
+        try:
+            user_input[CONF_BROADCAST_ADDRESS] = str(
+                IPv4Address(user_input[CONF_BROADCAST_ADDRESS].strip())
+            )
+        except ValueError:
+            return {CONF_BROADCAST_ADDRESS: "invalid_broadcast_address"}
 
         client = create_client(user_input)
         try:
