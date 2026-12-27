@@ -31,11 +31,13 @@ This integration is made for you if:
 
 ## Installation
 
-### HACS
+### Marketplace
 
-1. Open [HACS](https://www.hacs.xyz) and add `https://github.com/chriss158/smb-storage` as a [custom repository](https://www.hacs.xyz/docs/faq/custom_repositories/) of the type **Integration**.
-2. Search for **SMB Storage** and download it.
-3. Restart Home Assistant.
+The [Marketplace](https://www.home-assistant.io/integrations/marketplace/) is part of Home Assistant 2026.11 and newer. Adding a repository from a link requires a GitHub account.
+
+1. Go to **Settings** > **Marketplace** and select **Add from link**.
+2. Enter `https://github.com/chriss158/smb-storage` and select **Add**.
+3. Open **SMB Storage** in the list and select **Install**.
 
 ### Manual
 
@@ -127,7 +129,9 @@ Host, username, password, and MAC address are removed from the diagnostics, but 
 ## Removal
 
 1. Go to **Settings** > **Devices & services** > **SMB Storage** and delete the entry.
-2. Remove the integration in HACS, or delete the folder `custom_components/smb_storage`.
+2. Remove the files, depending on how the integration was installed:
+   - **Marketplace**: Open **SMB Storage** in the Marketplace and select **Uninstall** in the menu.
+   - **Manual**: Delete the folder `custom_components/smb_storage`.
 3. Restart Home Assistant.
 
 The backups on the share are not deleted.
