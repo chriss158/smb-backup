@@ -34,10 +34,12 @@ Create a configuration folder with a link to the integration. Git ignores this f
 ```bash
 mkdir config
 ln -s ../custom_components config/custom_components
+touch config/automations.yaml
 cat > config/configuration.yaml <<'EOF'
 frontend:
 config:
 backup:
+automation: !include automations.yaml
 
 http:
   server_host: 127.0.0.1
@@ -119,10 +121,11 @@ Add the integration with the host `127.0.0.1`, the share `backup`, your user, an
 
 ## Guidelines
 
-- Showing the list of backups must never wake the host.
+- Showing the list of backups or the free space must never wake the host.
 - The setup must succeed even if the host is off.
 - An incomplete upload must never appear as a valid backup.
 - `smbprotocol` is a blocking library. Call it with `hass.async_add_executor_job`, never in the event loop.
 - Add a test for every change in behavior, including errors.
 - Never commit or log passwords, MAC addresses, or hostnames.
-- Texts shown to users belong in `translations/`, in English and German.
+- Texts shown to users belong in `translations/`, in English and German. Blueprints cannot be translated and are written in English.
+- Never move or rename a published blueprint or its inputs, and give new inputs a default. Otherwise, existing automations stop working.
