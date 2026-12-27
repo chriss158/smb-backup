@@ -2,9 +2,21 @@
 
 <img src="custom_components/smb_storage/brand/icon@2x.png" alt="SMB Storage icon" width="160">
 
-# SMB Storage
+# SMB Storage for Home Assistant
 
-A custom integration for [Home Assistant](https://www.home-assistant.io) that stores backups on an SMB (Samba) share, even if the host is not always on. When a backup is due, the host is woken up with Wake-on-LAN.
+[![Tests](https://github.com/chriss158/smb-storage/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/chriss158/smb-storage/actions/workflows/test.yml)
+[![Home Assistant 2026.12 or later](https://img.shields.io/badge/Home%20Assistant-2026.12%2B-18BCF2)](https://www.home-assistant.io)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+**Store Home Assistant backups on a host that is not always on.**
+
+This custom integration saves backups on an SMB (Samba) share. When a backup is due, the host is woken up with Wake-on-LAN.
+
+<!-- ha-marketplace:exclude-start -->
+
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=chriss158&repository=smb-storage&category=integration)
+
+<!-- ha-marketplace:exclude-end -->
 
 </div>
 
