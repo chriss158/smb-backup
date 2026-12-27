@@ -119,6 +119,28 @@ uv run --env-file .env pytest
 
 Add the integration with the host `127.0.0.1`, the share `backup`, your user, and the port `14450` in the section **Advanced**. Leave the folder and the MAC address empty.
 
+## Creating a release
+
+Only maintainers can create releases. The Marketplace offers the latest GitHub release as an update. Changes that only affect the documentation do not need one.
+
+1. Choose the version: increase the last number for bug fixes (`0.10.1`) and the middle number for new features (`0.11.0`).
+2. Set `version` in `custom_components/smb_backup/manifest.json`. This is the only place that contains the version. Commit and push it to `main`:
+
+   ```bash
+   git add custom_components/smb_backup/manifest.json
+   git commit -m "Bump version to 0.11.0"
+   git push
+   ```
+
+3. Wait until all [checks](https://github.com/chriss158/smb-backup/actions) of this commit have passed.
+4. Create the release with the [GitHub CLI](https://cli.github.com). The tag must be the same as the version in the manifest, without a leading `v`:
+
+   ```bash
+   gh release create 0.11.0 --target main --title "0.11.0" --notes "Short summary.
+
+   - Describe each change from the point of view of the users"
+   ```
+
 ## Guidelines
 
 - Showing the list of backups or the free space must never wake the host.
