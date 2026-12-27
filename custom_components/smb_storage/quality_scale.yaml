@@ -1,0 +1,128 @@
+# Self-assessment, Home Assistant only grades its built-in integrations.
+# Rules: https://developers.home-assistant.io/docs/core/integration-quality-scale
+rules:
+  # Bronze
+  action-setup:
+    status: exempt
+    comment: No actions.
+  appropriate-polling:
+    status: exempt
+    comment: No polling, the backup list is only read when it is needed.
+  brands: todo
+  common-modules: done
+  config-flow-test-coverage: done
+  config-flow: done
+  dependency-transparency: done
+  docs-actions:
+    status: exempt
+    comment: No actions.
+  docs-conditions:
+    status: exempt
+    comment: No conditions.
+  docs-high-level-description: todo
+  docs-installation-instructions: todo
+  docs-removal-instructions: todo
+  docs-triggers:
+    status: exempt
+    comment: No triggers.
+  entity-event-setup:
+    status: exempt
+    comment: No entities.
+  entity-unique-id:
+    status: exempt
+    comment: No entities.
+  has-entity-name:
+    status: exempt
+    comment: No entities.
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup:
+    status: exempt
+    comment: |
+      The host may be off for most of the day, so the setup does not contact it.
+      Problems are reported when the share is used, a rejected login starts the
+      reauthentication flow.
+  unique-config-entry: done
+
+  # Silver
+  action-exceptions:
+    status: exempt
+    comment: No actions.
+  config-entry-unloading: done
+  docs-configuration-parameters:
+    status: exempt
+    comment: No options flow.
+  docs-installation-parameters: todo
+  entity-unavailable:
+    status: exempt
+    comment: No entities.
+  integration-owner: done
+  log-when-unavailable:
+    status: exempt
+    comment: No entities.
+  parallel-updates:
+    status: exempt
+    comment: No entities.
+  reauthentication-flow: done
+  test-coverage: done
+
+  # Gold
+  devices:
+    status: exempt
+    comment: No entities, the integration only provides a backup location.
+  diagnostics: done
+  discovery-update-info:
+    status: todo
+    comment: Requires discovery.
+  discovery:
+    status: todo
+    comment: |
+      Many hosts announce SMB with mDNS. This could fill in the host, but not the
+      share or the credentials.
+  docs-data-update: todo
+  docs-examples:
+    status: exempt
+    comment: Nothing to automate, the integration only provides a backup location.
+  docs-known-limitations: todo
+  docs-supported-devices: todo
+  docs-supported-functions: todo
+  docs-troubleshooting: todo
+  docs-use-cases: todo
+  dynamic-devices:
+    status: exempt
+    comment: No devices.
+  entity-category:
+    status: exempt
+    comment: No entities.
+  entity-device-class:
+    status: exempt
+    comment: No entities.
+  entity-disabled-by-default:
+    status: exempt
+    comment: No entities.
+  entity-translations:
+    status: exempt
+    comment: No entities.
+  exception-translations: done
+  icon-translations:
+    status: exempt
+    comment: No entities and no actions.
+  reconfiguration-flow: done
+  repair-issues:
+    status: exempt
+    comment: |
+      Rejected logins start the reauthentication flow, and Home Assistant itself
+      creates an issue for failed automatic backups.
+  stale-devices:
+    status: exempt
+    comment: No devices.
+
+  # Platinum
+  async-dependency:
+    status: todo
+    comment: |
+      The library smbprotocol is synchronous, all calls run in worker threads.
+  inject-websession:
+    status: exempt
+    comment: No HTTP requests.
+  strict-typing: done
