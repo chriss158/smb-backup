@@ -190,3 +190,10 @@ class SMBBackupClient:
                     metadata[stem] = file.read()
 
         return metadata
+
+    def free_space(self) -> int:
+        """Return the available space for the user in the folder."""
+        with self._connect(timeout=3) as options:
+            volume = smbclient.stat_volume(self._root, **options)
+        available: int = volume.caller_available_size
+        return available

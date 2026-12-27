@@ -1,0 +1,82 @@
+blueprint:
+  name: "SMB Backup: Low free space"
+  description: >
+    Sends a notification when the free space on a backup share falls below a
+    limit.
+
+
+    Needs the custom integration
+    [SMB Backup](https://github.com/chriss158/smb-backup).
+  domain: automation
+  author: chriss158
+  homeassistant:
+    min_version: "2026.12.0"
+  input:
+    sensors:
+      name: Free space sensors
+      description: One or more sensors of SMB Backup.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: smb_backup
+              domain: sensor
+              device_class: data_size
+    limit:
+      name: Limit
+      description: In the unit that the sensor shows, GiB unless you changed it.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 10000
+          mode: box
+    recipients:
+      name: Send to
+      description: >
+        For example phones with the Home Assistant app. Leave empty to show the
+        notification in Home Assistant.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    actions:
+      name: Additional actions
+      description: >
+        Run after the notification. The variables `share` and `free_space` can be
+        used in templates.
+      default: []
+      selector:
+        action:
+
+mode: queued
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input sensors
+    below: !input limit
+
+variables:
+  recipients: !input recipients
+  share: "{{ device_name(trigger.entity_id) }}"
+  free_space: "{{ states(trigger.entity_id, rounded=True, with_unit=True) }}"
+  title: Backup share is almost full
+  message: "{{ share }}: only {{ free_space }} left."
+
+actions:
+  - if: "{{ recipients | length > 0 }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: !input recipients
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+    else:
+      - action: persistent_notification.create
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+  - sequence: !input actions

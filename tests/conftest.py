@@ -4,12 +4,25 @@ import os
 import socket
 from collections.abc import Generator
 from dataclasses import replace
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
 import smbclient
 
 from custom_components.smb_backup.client import SMBBackupClient
+
+
+@pytest.fixture(autouse=True)
+def mock_free_space(request: pytest.FixtureRequest) -> Generator[MagicMock | None]:
+    """Replace the query of the sensor in all tests that use Home Assistant."""
+    if "hass" not in request.fixturenames:
+        yield None
+        return
+    with patch.object(
+        SMBBackupClient, "free_space", return_value=20 * 1024**3
+    ) as free_space:
+        yield free_space
 
 
 @pytest.fixture

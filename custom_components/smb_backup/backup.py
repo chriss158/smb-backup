@@ -25,6 +25,7 @@ from homeassistant.components.backup import (
     suggested_filename,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util.async_iterator import (
     Abort,
     AsyncIteratorReader,
@@ -33,7 +34,7 @@ from homeassistant.util.async_iterator import (
 
 from . import SMBBackupConfigEntry
 from .client import CannotConnect, InvalidAuth, Readable, SMBBackupError
-from .const import DATA_BACKUP_AGENT_LISTENERS, DOMAIN, LOGGER
+from .const import DATA_BACKUP_AGENT_LISTENERS, DOMAIN, LOGGER, SIGNAL_HOST_REACHED
 
 
 async def async_get_backup_agents(
@@ -188,6 +189,7 @@ class SMBBackupAgent(BackupAgent):
                     time.monotonic() - started,
                 )
                 await data.cache.async_add(name, backup)
+            self._async_signal_host_reached()
 
     @override
     async def async_delete_backup(
@@ -207,6 +209,7 @@ class SMBBackupAgent(BackupAgent):
                     )
                 LOGGER.debug("%s: Deleted %s", self.name, name)
                 await data.cache.async_discard(name)
+            self._async_signal_host_reached()
 
     @override
     async def async_list_backups(self, **kwargs: Any) -> list[AgentBackup]:
@@ -259,6 +262,7 @@ class SMBBackupAgent(BackupAgent):
                 )
         LOGGER.debug("%s: Found %d backups on the share", self.name, len(backups))
         await data.cache.async_update(backups)
+        self._async_signal_host_reached()
         return backups
 
     async def _async_stream_file(self, name: str) -> AsyncGenerator[bytes]:
@@ -313,6 +317,13 @@ class SMBBackupAgent(BackupAgent):
             await self._async_read_backups()
         except BackupAgentError as exc:
             LOGGER.warning("%s: Could not update the backup list: %s", self.name, exc)
+
+    @callback
+    def _async_signal_host_reached(self) -> None:
+        """Let the sensor update its value while the host is running."""
+        async_dispatcher_send(
+            self._hass, SIGNAL_HOST_REACHED.format(self._entry.entry_id)
+        )
 
     @contextmanager
     def _translate_errors(self) -> Generator[None]:

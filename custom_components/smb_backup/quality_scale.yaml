@@ -7,7 +7,9 @@ rules:
     comment: No actions.
   appropriate-polling:
     status: exempt
-    comment: No polling, the backup list is only read when it is needed.
+    comment: |
+      No polling, it could keep the host awake. The list and the free space are
+      only read when they are needed or the host is in use anyway.
   brands: done
   common-modules: done
   config-flow-test-coverage: done
@@ -25,21 +27,15 @@ rules:
   docs-triggers:
     status: exempt
     comment: No triggers.
-  entity-event-setup:
-    status: exempt
-    comment: No entities.
-  entity-unique-id:
-    status: exempt
-    comment: No entities.
-  has-entity-name:
-    status: exempt
-    comment: No entities.
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
   runtime-data: done
   test-before-configure: done
   test-before-setup:
     status: exempt
     comment: |
-      The host may be off for most of the day, so the setup does not contact it.
+      The host may be off for most of the day, so the setup does not depend on it.
       Problems are reported when the share is used, a rejected login starts the
       reauthentication flow.
   unique-config-entry: done
@@ -55,21 +51,17 @@ rules:
   docs-installation-parameters: done
   entity-unavailable:
     status: exempt
-    comment: No entities.
+    comment: The host is often off, so the sensor keeps the last known value.
   integration-owner: done
   log-when-unavailable:
     status: exempt
-    comment: No entities.
-  parallel-updates:
-    status: exempt
-    comment: No entities.
+    comment: A host that is off is normal, it is only logged at debug level.
+  parallel-updates: done
   reauthentication-flow: done
   test-coverage: done
 
   # Gold
-  devices:
-    status: exempt
-    comment: No entities, the integration only provides a backup location.
+  devices: done
   diagnostics: done
   discovery-update-info:
     status: todo
@@ -80,9 +72,7 @@ rules:
       Many hosts announce SMB with mDNS. This could fill in the host, but not the
       share or the credentials.
   docs-data-update: done
-  docs-examples:
-    status: exempt
-    comment: Nothing to automate, the integration only provides a backup location.
+  docs-examples: done
   docs-known-limitations: done
   docs-supported-devices: done
   docs-supported-functions: done
@@ -90,23 +80,17 @@ rules:
   docs-use-cases: done
   dynamic-devices:
     status: exempt
-    comment: No devices.
-  entity-category:
-    status: exempt
-    comment: No entities.
-  entity-device-class:
-    status: exempt
-    comment: No entities.
+    comment: Each entry has exactly one device.
+  entity-category: done
+  entity-device-class: done
   entity-disabled-by-default:
     status: exempt
-    comment: No entities.
-  entity-translations:
-    status: exempt
-    comment: No entities.
+    comment: The only sensor changes rarely and is useful for most users.
+  entity-translations: done
   exception-translations: done
   icon-translations:
     status: exempt
-    comment: No entities and no actions.
+    comment: No actions, and the sensor uses the icon of its device class.
   reconfiguration-flow: done
   repair-issues:
     status: exempt
@@ -115,7 +99,7 @@ rules:
       creates an issue for failed automatic backups.
   stale-devices:
     status: exempt
-    comment: No devices.
+    comment: The only device is removed together with its entry.
 
   # Platinum
   async-dependency:

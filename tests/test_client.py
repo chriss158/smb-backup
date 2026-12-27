@@ -10,6 +10,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
+from smbclient import SMBStatVolumeResult
 from smbprotocol.exceptions import (
     LogonFailure,
     SMBConnectionClosed,
@@ -146,6 +147,26 @@ def test_list_files_ignores_partial_uploads() -> None:
         patch("smbclient.listdir", return_value=["a.tar", "b.tar.partial"]),
     ):
         assert CLIENT.list_files() == ["a.tar"]
+
+
+def test_free_space_respects_the_quota_of_the_user() -> None:
+    """The space that the user can use counts, not that of the whole disk."""
+    volume = SMBStatVolumeResult(
+        total_size=1000, caller_available_size=200, actual_available_size=500
+    )
+
+    with (
+        patch("smbclient.register_session"),
+        patch("smbclient.stat_volume", return_value=volume) as stat_volume,
+    ):
+        assert replace(CLIENT, folder="ha").free_space() == 200
+
+    assert stat_volume.call_args.args == (r"\\nas.example\backup\ha",)
+
+
+def test_live_free_space(live_folder: SMBBackupClient) -> None:
+    """A real server reports the free space."""
+    assert live_folder.free_space() > 0
 
 
 def test_password_is_not_in_repr() -> None:

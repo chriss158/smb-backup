@@ -37,6 +37,7 @@ This integration is made for you if:
 
 - Wakes the host when it is needed and waits until the share is available
 - Never wakes the host just to show the list of backups, the last known list is shown instead
+- Shows the free space on the share as a sensor
 - Works without Wake-on-LAN if no MAC address is entered
 - Supports several shares or folders at the same time
 
@@ -114,6 +115,20 @@ The host is not shut down afterwards. Use the power settings of the host for tha
 ### The list of backups
 
 The last known list is shown immediately. If the host is running, it is updated in the background, so changes made directly on the share appear the next time you open the page.
+
+### The free space sensor
+
+Each entry has a sensor with the space that is left for the user on the share. It never wakes the host, and it is not updated at regular intervals, because that could keep the host from going to sleep. The value is updated:
+
+- when Home Assistant starts, if the host is running
+- after a backup was stored or deleted
+- when the list of backups was read from the share
+
+In between, the sensor shows the last known value. To update it more often, use the action `homeassistant.update_entity` in an automation.
+
+To get a notification when the share is almost full, for example on your phone, import this [blueprint](blueprints/low_free_space.yaml) and create an automation from it.
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fchriss158%2Fsmb-backup%2Fblob%2Fmain%2Fblueprints%2Flow_free_space.yaml)
 
 ### Files on the share
 

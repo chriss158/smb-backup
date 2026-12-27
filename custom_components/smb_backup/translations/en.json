@@ -1,4 +1,11 @@
 {
+  "entity": {
+    "sensor": {
+      "free_space": {
+        "name": "Free space"
+      }
+    }
+  },
   "exceptions": {
     "access_denied": {
       "message": "No access to the share or folder."

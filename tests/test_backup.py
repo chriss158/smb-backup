@@ -19,7 +19,8 @@ from homeassistant.components.backup import (
     async_get_manager,
 )
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.setup import async_setup_component
 
 from custom_components.smb_backup.backup import async_register_backup_agents_listener
@@ -38,6 +39,7 @@ from custom_components.smb_backup.const import (
     CONF_SHARE,
     DATA_BACKUP_AGENT_LISTENERS,
     DOMAIN,
+    SIGNAL_HOST_REACHED,
 )
 from custom_components.smb_backup.wol import HostWaker
 
@@ -99,6 +101,26 @@ def mock_upload() -> Generator[MagicMock]:
     """Replace the upload of the client."""
     with patch.object(SMBBackupClient, "upload") as upload:
         yield upload
+
+
+@pytest.fixture
+def mock_delete() -> Generator[MagicMock]:
+    """Replace the deletion of files."""
+    with patch.object(SMBBackupClient, "delete") as delete:
+        yield delete
+
+
+def record_signals(
+    hass: HomeAssistant, agent: BackupAgent, changes: MagicMock
+) -> list[int]:
+    """Return a list that receives the number of changed files with each signal."""
+    signals: list[int] = []
+    async_dispatcher_connect(
+        hass,
+        SIGNAL_HOST_REACHED.format(agent.unique_id),
+        callback(lambda: signals.append(changes.call_count)),
+    )
+    return signals
 
 
 def live_folder_names(client: SMBBackupClient) -> list[str]:
@@ -465,6 +487,52 @@ async def test_live_cache_follows_upload_and_delete(
     await agent.async_delete_backup(BACKUP.backup_id)
     with offline:
         assert await agent.async_list_backups() == []
+
+
+async def test_upload_signals_that_the_host_was_reached(
+    hass: HomeAssistant, mock_check: MagicMock, mock_upload: MagicMock
+) -> None:
+    """The signal is sent once both files are on the share."""
+    agent = await setup_agent(hass)
+    signals = record_signals(hass, agent, mock_upload)
+
+    await agent.async_upload_backup(
+        open_stream=AsyncMock(return_value=stream(b"data")),
+        backup=BACKUP,
+        on_progress=MagicMock(),
+    )
+
+    assert signals == [2]
+
+
+async def test_deletion_signals_that_the_host_was_reached(
+    hass: HomeAssistant, mock_check: MagicMock, mock_delete: MagicMock
+) -> None:
+    """The last signal is sent once both files are deleted."""
+    agent = await setup_agent(hass)
+    signals = record_signals(hass, agent, mock_delete)
+    files = {"file": json.dumps(BACKUP.as_dict()).encode()}
+
+    with patch.object(SMBBackupClient, "read_metadata", return_value=files):
+        await agent.async_delete_backup(BACKUP.backup_id)
+
+    assert signals[-1] == 2
+
+
+async def test_list_signals_only_if_the_host_was_reached(hass: HomeAssistant) -> None:
+    """The cached list does not count as contact with the host."""
+    agent = await setup_agent(hass)
+
+    with patch.object(SMBBackupClient, "read_metadata", return_value={}) as read:
+        signals = record_signals(hass, agent, read)
+        await agent.async_list_backups()
+        assert signals == [1]
+
+        read.side_effect = CannotConnect("Off")
+        await agent.async_list_backups()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert read.call_count == 2
+        assert signals == [1]
 
 
 async def test_get_backup(hass: HomeAssistant) -> None:

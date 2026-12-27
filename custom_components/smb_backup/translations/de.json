@@ -1,4 +1,11 @@
 {
+  "entity": {
+    "sensor": {
+      "free_space": {
+        "name": "Freier Speicherplatz"
+      }
+    }
+  },
   "exceptions": {
     "access_denied": {
       "message": "Kein Zugriff auf die Freigabe oder den Ordner."

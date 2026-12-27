@@ -12,6 +12,7 @@ from homeassistant.const import (
     CONF_PASSWORD,
     CONF_PORT,
     CONF_USERNAME,
+    Platform,
 )
 from homeassistant.core import HomeAssistant
 
@@ -37,6 +38,8 @@ class SMBBackupData:
 
 
 type SMBBackupConfigEntry = ConfigEntry[SMBBackupData]
+
+PLATFORMS = [Platform.SENSOR]
 
 
 def create_client(data: Mapping[str, Any]) -> SMBBackupClient:
@@ -77,6 +80,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SMBBackupConfigEntry) ->
             listener()
 
     entry.async_on_unload(entry.async_on_state_change(async_notify_backup_listeners))
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     LOGGER.debug(
         "Set up %s, Wake-on-LAN is %s, %s cached backups",
@@ -96,7 +100,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: SMBBackupConfigEntry) -
         DOMAIN,
         entry.title,
     )
-    return True
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    return unload_ok
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: SMBBackupConfigEntry) -> None:
