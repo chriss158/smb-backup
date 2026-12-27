@@ -92,6 +92,21 @@ async def test_notification_on_phones(
     assert persistent == []
 
 
+async def test_manual_run(hass: HomeAssistant, mock_free_space: MagicMock) -> None:
+    """Users can try the automation out, the first sensor is shown."""
+    calls = async_mock_service(hass, "persistent_notification", "create")
+    await run_automation(hass, mock_free_space, [])
+
+    await hass.services.async_call(
+        "automation", "trigger", {"entity_id": "all"}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+    assert [call.data["message"] for call in calls] == [
+        r"\\nas\backup: only 30.0 GiB left."
+    ]
+
+
 async def test_additional_actions(
     hass: HomeAssistant, mock_free_space: MagicMock
 ) -> None:

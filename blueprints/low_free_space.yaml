@@ -59,9 +59,12 @@ triggers:
     below: !input limit
 
 variables:
+  sensors: !input sensors
   recipients: !input recipients
-  share: "{{ device_name(trigger.entity_id) }}"
-  free_space: "{{ states(trigger.entity_id, rounded=True, with_unit=True) }}"
+  # There is no trigger entity if the user runs the actions manually
+  sensor: "{{ trigger.entity_id | default(sensors[0]) }}"
+  share: "{{ device_name(sensor) }}"
+  free_space: "{{ states(sensor, rounded=True, with_unit=True) }}"
   title: Backup share is almost full
   message: "{{ share }}: only {{ free_space }} left."
 
