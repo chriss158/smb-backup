@@ -21,6 +21,9 @@ This custom integration saves backups on an SMB (Samba) share. When a backup is 
 
 </div>
 
+> [!IMPORTANT]
+> This project is new. Keep a second backup location until you have restored a backup from the share at least once.
+
 ## Do you need this integration?
 
 **Probably not, if your NAS or server is always on.** Home Assistant Operating System can store backups on an SMB share without a custom integration. Add the share as [network storage](https://www.home-assistant.io/common-tasks/os/#network-storage) with the usage **Backup**.
