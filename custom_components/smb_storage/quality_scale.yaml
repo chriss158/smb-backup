@@ -19,9 +19,9 @@ rules:
   docs-conditions:
     status: exempt
     comment: No conditions.
-  docs-high-level-description: todo
-  docs-installation-instructions: todo
-  docs-removal-instructions: todo
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
   docs-triggers:
     status: exempt
     comment: No triggers.
@@ -52,7 +52,7 @@ rules:
   docs-configuration-parameters:
     status: exempt
     comment: No options flow.
-  docs-installation-parameters: todo
+  docs-installation-parameters: done
   entity-unavailable:
     status: exempt
     comment: No entities.
@@ -79,15 +79,15 @@ rules:
     comment: |
       Many hosts announce SMB with mDNS. This could fill in the host, but not the
       share or the credentials.
-  docs-data-update: todo
+  docs-data-update: done
   docs-examples:
     status: exempt
     comment: Nothing to automate, the integration only provides a backup location.
-  docs-known-limitations: todo
-  docs-supported-devices: todo
-  docs-supported-functions: todo
-  docs-troubleshooting: todo
-  docs-use-cases: todo
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
   dynamic-devices:
     status: exempt
     comment: No devices.
