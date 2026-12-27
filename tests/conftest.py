@@ -9,11 +9,11 @@ from uuid import uuid4
 import pytest
 import smbclient
 
-from custom_components.smb_storage.client import SMBStorageClient
+from custom_components.smb_backup.client import SMBBackupClient
 
 
 @pytest.fixture
-def live_client(socket_enabled: None) -> SMBStorageClient:
+def live_client(socket_enabled: None) -> SMBBackupClient:
     """Return a client for the local Samba server or skip the test."""
     username = os.environ.get("SMB_TEST_USERNAME")
     password = os.environ.get("SMB_TEST_PASSWORD")
@@ -26,7 +26,7 @@ def live_client(socket_enabled: None) -> SMBStorageClient:
     except OSError:
         pytest.skip(f"No Samba server on port {port}")
 
-    return SMBStorageClient(
+    return SMBBackupClient(
         host="127.0.0.1",
         username=username,
         password=password,
@@ -36,7 +36,7 @@ def live_client(socket_enabled: None) -> SMBStorageClient:
 
 
 @pytest.fixture
-def live_folder(live_client: SMBStorageClient) -> Generator[SMBStorageClient]:
+def live_folder(live_client: SMBBackupClient) -> Generator[SMBBackupClient]:
     """Return a client for a new, empty folder that is deleted afterwards."""
     client = replace(live_client, folder=f"test-{uuid4().hex}")
     with client._connect() as options:

@@ -2562,7 +2562,7 @@ wheels = [
 ]
 
 [[package]]
-name = "smb-storage"
+name = "smb-backup"
 version = "0.1.0"
 source = { virtual = "." }
 

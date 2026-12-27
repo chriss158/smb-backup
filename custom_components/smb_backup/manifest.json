@@ -1,6 +1,6 @@
 {
-    "domain": "smb_storage",
-    "name": "SMB Storage",
+    "domain": "smb_backup",
+    "name": "SMB Backup",
     "after_dependencies": [
         "backup"
     ],
@@ -15,10 +15,10 @@
         "network"
     ],
     "dependencies": [],
-    "documentation": "https://github.com/chriss158/smb-storage",
+    "documentation": "https://github.com/chriss158/smb-backup",
     "integration_type": "service",
     "iot_class": "local_polling",
-    "issue_tracker": "https://github.com/chriss158/smb-storage/issues",
+    "issue_tracker": "https://github.com/chriss158/smb-backup/issues",
     "requirements": [
         "smbprotocol==1.18.0"
     ],

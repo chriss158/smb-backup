@@ -1,5 +1,5 @@
 [project]
-name = "smb-storage"
+name = "smb-backup"
 version = "0.1.0"
 requires-python = ">=3.14.2"
 dependencies = []

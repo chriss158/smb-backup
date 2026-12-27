@@ -1,5 +1,5 @@
 # pyright: reportTypedDictNotRequiredAccess=false
-"""Tests for the SMB Storage config flow."""
+"""Tests for the SMB Backup config flow."""
 
 from collections.abc import Generator, Mapping
 from typing import Any
@@ -19,16 +19,16 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, section
 
-from custom_components.smb_storage.client import (
+from custom_components.smb_backup.client import (
     AccessDenied,
     CannotConnect,
     InvalidAuth,
     PathNotFound,
-    SMBStorageClient,
-    SMBStorageError,
+    SMBBackupClient,
+    SMBBackupError,
 )
-from custom_components.smb_storage.config_flow import normalize_mac
-from custom_components.smb_storage.const import CONF_FOLDER, CONF_SHARE, DOMAIN
+from custom_components.smb_backup.config_flow import normalize_mac
+from custom_components.smb_backup.const import CONF_FOLDER, CONF_SHARE, DOMAIN
 
 from .common import BACKUP, ENTRY_DATA, setup_entry
 
@@ -44,7 +44,7 @@ USER_INPUT = {
 @pytest.fixture(autouse=True)
 def mock_check() -> Generator[MagicMock]:
     """Replace the connection check, it succeeds unless a test changes that."""
-    with patch.object(SMBStorageClient, "check", autospec=True) as check:
+    with patch.object(SMBBackupClient, "check", autospec=True) as check:
         yield check
 
 
@@ -165,7 +165,7 @@ async def test_connection_is_checked_with_user_input(
     await submit_form(hass, {**USER_INPUT, CONF_PORT: 1445, CONF_FOLDER: "ha"})
 
     mock_check.assert_called_once_with(
-        SMBStorageClient(
+        SMBBackupClient(
             host="nas.example",
             username="backup-user",
             password="test-password",
@@ -183,13 +183,13 @@ async def test_connection_is_checked_with_user_input(
         (InvalidAuth, "invalid_auth"),
         (PathNotFound, "path_not_found"),
         (AccessDenied, "access_denied"),
-        (SMBStorageError, "unknown"),
+        (SMBBackupError, "unknown"),
     ],
 )
 async def test_connection_error_can_be_corrected(
     hass: HomeAssistant,
     mock_check: MagicMock,
-    exception: type[SMBStorageError],
+    exception: type[SMBBackupError],
     error: str,
 ) -> None:
     """Every connection error has its own message and the user can try again."""

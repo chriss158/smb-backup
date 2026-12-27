@@ -1,4 +1,4 @@
-"""Config flow to configure the SMB Storage integration."""
+"""Config flow to configure the SMB Backup integration."""
 
 import re
 from collections.abc import Mapping
@@ -26,7 +26,7 @@ from homeassistant.helpers.selector import (
 from . import create_client
 from .cache import BackupCache
 from .client import (
-    SMBStorageError,
+    SMBBackupError,
 )
 from .const import (
     CONF_FOLDER,
@@ -125,7 +125,7 @@ def nest_sections(data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
-    """Handle an SMB Storage config flow."""
+    """Handle an SMB Backup config flow."""
 
     # Home Assistant calls a step without input to open the form, and again with
     # the input each time the form is submitted.
@@ -238,7 +238,7 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
         client = create_client(data)
         try:
             await self.hass.async_add_executor_job(client.check)
-        except SMBStorageError as exc:
+        except SMBBackupError as exc:
             LOGGER.debug("Connection error: %s", exc)
             if exc.translation_key == "unknown":
                 LOGGER.exception("Unexpected error while testing the connection")

@@ -9,8 +9,8 @@ from homeassistant.components.backup import AddonInfo, Folder
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from custom_components.smb_storage.cache import BackupCache
-from custom_components.smb_storage.const import DOMAIN
+from custom_components.smb_backup.cache import BackupCache
+from custom_components.smb_backup.const import DOMAIN
 
 from .common import BACKUP, ENTRY_DATA, setup_entry
 

@@ -13,8 +13,8 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.smb_storage.client import CHUNK_SIZE, SMBStorageClient
-from custom_components.smb_storage.const import CONF_FOLDER, CONF_SHARE, DOMAIN
+from custom_components.smb_backup.client import CHUNK_SIZE, SMBBackupClient
+from custom_components.smb_backup.const import CONF_FOLDER, CONF_SHARE, DOMAIN
 
 ENTRY_DATA = {
     CONF_HOST: "nas.example",
@@ -51,7 +51,7 @@ async def setup_entry(
     return entry
 
 
-def read_files(client: SMBStorageClient) -> dict[str, bytes]:
+def read_files(client: SMBBackupClient) -> dict[str, bytes]:
     """Return the names and contents of all files in the folder."""
     files = {}
     with client._connect() as options:

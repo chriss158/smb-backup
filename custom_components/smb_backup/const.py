@@ -1,4 +1,4 @@
-"""Constants for the SMB storage project."""
+"""Constants for SMB Backup."""
 
 import logging
 from collections.abc import Callable
@@ -6,7 +6,7 @@ from typing import Final
 
 from homeassistant.util.hass_dict import HassKey
 
-DOMAIN: Final = "smb_storage"
+DOMAIN: Final = "smb_backup"
 
 CONF_SHARE: Final = "share"
 CONF_FOLDER: Final = "folder"

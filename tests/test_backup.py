@@ -22,24 +22,24 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNA
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from custom_components.smb_storage.backup import async_register_backup_agents_listener
-from custom_components.smb_storage.client import (
+from custom_components.smb_backup.backup import async_register_backup_agents_listener
+from custom_components.smb_backup.client import (
     CHUNK_SIZE,
     AccessDenied,
     CannotConnect,
     InvalidAuth,
     PathNotFound,
-    SMBStorageClient,
-    SMBStorageError,
+    SMBBackupClient,
+    SMBBackupError,
     Writable,
 )
-from custom_components.smb_storage.const import (
+from custom_components.smb_backup.const import (
     CONF_FOLDER,
     CONF_SHARE,
     DATA_BACKUP_AGENT_LISTENERS,
     DOMAIN,
 )
-from custom_components.smb_storage.wol import HostWaker
+from custom_components.smb_backup.wol import HostWaker
 
 from .common import BACKUP, ENTRY_DATA, read_files, setup_entry
 
@@ -53,8 +53,8 @@ async def setup_backup(hass: HomeAssistant) -> None:
 
 @pytest.fixture
 async def live_folder(
-    hass: HomeAssistant, live_folder: SMBStorageClient
-) -> AsyncGenerator[SMBStorageClient]:
+    hass: HomeAssistant, live_folder: SMBBackupClient
+) -> AsyncGenerator[SMBBackupClient]:
     """Finish refreshing the list before the folder is deleted."""
     yield live_folder
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -70,7 +70,7 @@ def get_agents(hass: HomeAssistant) -> dict[str, str]:
 
 
 async def setup_agent(
-    hass: HomeAssistant, client: SMBStorageClient | None = None
+    hass: HomeAssistant, client: SMBBackupClient | None = None
 ) -> BackupAgent:
     """Set up an entry, optionally for a live client, and return its agent."""
     data = dict(ENTRY_DATA)
@@ -90,18 +90,18 @@ async def setup_agent(
 @pytest.fixture
 def mock_check() -> Generator[MagicMock]:
     """Replace the connection check, by default the host is ready."""
-    with patch.object(SMBStorageClient, "check") as check:
+    with patch.object(SMBBackupClient, "check") as check:
         yield check
 
 
 @pytest.fixture
 def mock_upload() -> Generator[MagicMock]:
     """Replace the upload of the client."""
-    with patch.object(SMBStorageClient, "upload") as upload:
+    with patch.object(SMBBackupClient, "upload") as upload:
         yield upload
 
 
-def live_folder_names(client: SMBStorageClient) -> list[str]:
+def live_folder_names(client: SMBBackupClient) -> list[str]:
     """Return all names in the folder, including partial files."""
     with client._connect() as options:
         return list(smbclient.listdir(client._root, **options))
@@ -193,20 +193,20 @@ async def test_upload_error_is_translated(
         (InvalidAuth("Details"), "Wrong username or password"),
         (PathNotFound("Details"), "Share, folder, or file not found"),
         (AccessDenied("Details"), "No access to the share or folder"),
-        (SMBStorageError("Details"), "Unexpected error: Details"),
+        (SMBBackupError("Details"), "Unexpected error: Details"),
     ],
 )
 async def test_errors_have_readable_messages(
     hass: HomeAssistant,
     caplog: pytest.LogCaptureFixture,
-    error: SMBStorageError,
+    error: SMBBackupError,
     message: str,
 ) -> None:
     """The user sees a clear message, the details are always in the log."""
     agent = await setup_agent(hass)
 
     with (
-        patch.object(SMBStorageClient, "read_metadata", side_effect=error),
+        patch.object(SMBBackupClient, "read_metadata", side_effect=error),
         pytest.raises(BackupAgentError) as exc_info,
     ):
         await agent.async_list_backups()
@@ -224,12 +224,12 @@ async def test_errors_have_readable_messages(
     ],
 )
 async def test_only_rejected_login_asks_for_new_credentials(
-    hass: HomeAssistant, error: type[SMBStorageError], flows: list[str]
+    hass: HomeAssistant, error: type[SMBBackupError], flows: list[str]
 ) -> None:
     """Home Assistant asks once, no matter how often the login is rejected."""
     agent = await setup_agent(hass)
 
-    with patch.object(SMBStorageClient, "read_metadata", side_effect=error):
+    with patch.object(SMBBackupClient, "read_metadata", side_effect=error):
         for _ in range(2):
             with pytest.raises(BackupAgentError):
                 await agent.async_list_backups()
@@ -252,7 +252,7 @@ async def test_failed_metadata_removes_archive(
     mock_upload.side_effect = [None, CannotConnect("Connection lost")]
 
     with (
-        patch.object(SMBStorageClient, "delete", side_effect=delete_error) as delete,
+        patch.object(SMBBackupClient, "delete", side_effect=delete_error) as delete,
         pytest.raises(BackupAgentError, match="Connection lost"),
     ):
         await agent.async_upload_backup(
@@ -282,7 +282,7 @@ async def test_upload_without_host(
     mock_upload.assert_not_called()
 
 
-async def test_live_upload(hass: HomeAssistant, live_folder: SMBStorageClient) -> None:
+async def test_live_upload(hass: HomeAssistant, live_folder: SMBBackupClient) -> None:
     """Archive and metadata arrive unchanged and the progress is a running total."""
     agent = await setup_agent(hass, live_folder)
     chunks = [os.urandom(CHUNK_SIZE) for _ in range(3)]
@@ -313,7 +313,7 @@ async def test_list_never_wakes_the_host(hass: HomeAssistant) -> None:
 
     with (
         patch.object(
-            SMBStorageClient, "read_metadata", side_effect=CannotConnect("Host is off")
+            SMBBackupClient, "read_metadata", side_effect=CannotConnect("Host is off")
         ),
         patch.object(HostWaker, "async_ensure_ready") as ensure_ready,
     ):
@@ -331,7 +331,7 @@ async def test_cached_list_while_the_host_is_off(hass: HomeAssistant) -> None:
     files = {"Some_file_name": json.dumps(BACKUP.as_dict()).encode()}
 
     with (
-        patch.object(SMBStorageClient, "read_metadata", return_value=files) as read,
+        patch.object(SMBBackupClient, "read_metadata", return_value=files) as read,
         patch.object(HostWaker, "async_ensure_ready") as ensure_ready,
     ):
         assert await agent.async_list_backups() == [BACKUP]
@@ -350,7 +350,7 @@ async def test_first_list_is_read_once(hass: HomeAssistant) -> None:
     """The list was just read, so it is not refreshed right away."""
     agent = await setup_agent(hass)
 
-    with patch.object(SMBStorageClient, "read_metadata", return_value={}) as read:
+    with patch.object(SMBBackupClient, "read_metadata", return_value={}) as read:
         assert await agent.async_list_backups() == []
         await hass.async_block_till_done(wait_background_tasks=True)
 
@@ -365,17 +365,17 @@ async def test_cached_list_does_not_wait_for_the_host(hass: HomeAssistant) -> No
     started = []
 
     # A mock would run in the event loop, only a real function runs in a thread
-    def read_metadata(client: SMBStorageClient) -> dict[str, bytes]:
+    def read_metadata(client: SMBBackupClient) -> dict[str, bytes]:
         """Answer once the test allows it."""
         started.append(client)
         answer.wait(5)
         return files
 
-    with patch.object(SMBStorageClient, "read_metadata", return_value={}):
+    with patch.object(SMBBackupClient, "read_metadata", return_value={}):
         assert await agent.async_list_backups() == []
         await hass.async_block_till_done(wait_background_tasks=True)
 
-    with patch.object(SMBStorageClient, "read_metadata", read_metadata):
+    with patch.object(SMBBackupClient, "read_metadata", read_metadata):
         for _ in range(3):
             assert await agent.async_list_backups() == []
         assert not answer.is_set()
@@ -394,7 +394,7 @@ async def test_failed_refresh_is_logged(
     """The cached list stays available and the problem is logged."""
     agent = await setup_agent(hass)
 
-    with patch.object(SMBStorageClient, "read_metadata", return_value={}) as read:
+    with patch.object(SMBBackupClient, "read_metadata", return_value={}) as read:
         assert await agent.async_list_backups() == []
         await hass.async_block_till_done(wait_background_tasks=True)
 
@@ -406,12 +406,12 @@ async def test_failed_refresh_is_logged(
 
 
 async def test_live_cache_follows_upload_and_delete(
-    hass: HomeAssistant, live_folder: SMBStorageClient
+    hass: HomeAssistant, live_folder: SMBBackupClient
 ) -> None:
     """The cached list is up to date even if the host is turned off right away."""
     agent = await setup_agent(hass, live_folder)
     offline = patch.object(
-        SMBStorageClient, "read_metadata", side_effect=CannotConnect("Off")
+        SMBBackupClient, "read_metadata", side_effect=CannotConnect("Off")
     )
     assert await agent.async_list_backups() == []
 
@@ -433,7 +433,7 @@ async def test_get_backup(hass: HomeAssistant) -> None:
     agent = await setup_agent(hass)
     files = {"Some_file_name": json.dumps(BACKUP.as_dict()).encode()}
 
-    with patch.object(SMBStorageClient, "read_metadata", return_value=files):
+    with patch.object(SMBBackupClient, "read_metadata", return_value=files):
         assert await agent.async_get_backup(BACKUP.backup_id) == BACKUP
         with pytest.raises(BackupNotFound):
             await agent.async_get_backup("unknown")
@@ -447,14 +447,14 @@ async def test_invalid_metadata_is_ignored(
     agent = await setup_agent(hass)
     files = {"damaged": content, "valid": json.dumps(BACKUP.as_dict()).encode()}
 
-    with patch.object(SMBStorageClient, "read_metadata", return_value=files):
+    with patch.object(SMBBackupClient, "read_metadata", return_value=files):
         assert await agent.async_list_backups() == [BACKUP]
 
     assert "Ignoring invalid metadata file damaged.json" in caplog.text
 
 
 async def test_live_uploaded_backup_is_listed(
-    hass: HomeAssistant, live_folder: SMBStorageClient
+    hass: HomeAssistant, live_folder: SMBBackupClient
 ) -> None:
     """A backup is listed after the upload."""
     agent = await setup_agent(hass, live_folder)
@@ -478,8 +478,8 @@ async def test_delete_wakes_the_host_first(hass: HomeAssistant) -> None:
 
     with (
         patch.object(HostWaker, "async_ensure_ready", side_effect=calls.wake),
-        patch.object(SMBStorageClient, "read_metadata", calls.read_metadata),
-        patch.object(SMBStorageClient, "delete", calls.delete),
+        patch.object(SMBBackupClient, "read_metadata", calls.read_metadata),
+        patch.object(SMBBackupClient, "delete", calls.delete),
     ):
         await agent.async_delete_backup(BACKUP.backup_id)
 
@@ -498,8 +498,8 @@ async def test_delete_unknown_backup(
     agent = await setup_agent(hass)
 
     with (
-        patch.object(SMBStorageClient, "read_metadata", return_value={}),
-        patch.object(SMBStorageClient, "delete") as delete,
+        patch.object(SMBBackupClient, "read_metadata", return_value={}),
+        patch.object(SMBBackupClient, "delete") as delete,
         pytest.raises(BackupNotFound),
     ):
         await agent.async_delete_backup("unknown")
@@ -515,9 +515,9 @@ async def test_failed_delete_keeps_metadata(
     files = {"Some_file_name": json.dumps(BACKUP.as_dict()).encode()}
 
     with (
-        patch.object(SMBStorageClient, "read_metadata", return_value=files),
+        patch.object(SMBBackupClient, "read_metadata", return_value=files),
         patch.object(
-            SMBStorageClient, "delete", side_effect=AccessDenied("No write access")
+            SMBBackupClient, "delete", side_effect=AccessDenied("No write access")
         ) as delete,
         pytest.raises(BackupAgentError, match="No access"),
     ):
@@ -527,7 +527,7 @@ async def test_failed_delete_keeps_metadata(
 
 
 async def test_live_concurrent_deletes(
-    hass: HomeAssistant, live_folder: SMBStorageClient
+    hass: HomeAssistant, live_folder: SMBBackupClient
 ) -> None:
     """Deleting and listing at the same time do not disturb each other."""
     agent = await setup_agent(hass, live_folder)
@@ -559,7 +559,7 @@ async def test_download_wakes_the_host(hass: HomeAssistant) -> None:
 
     with (
         patch.object(HostWaker, "async_ensure_ready", side_effect=calls.wake),
-        patch.object(SMBStorageClient, "read_metadata", calls.read_metadata),
+        patch.object(SMBBackupClient, "read_metadata", calls.read_metadata),
         pytest.raises(BackupNotFound),
     ):
         await agent.async_download_backup("unknown")
@@ -582,8 +582,8 @@ async def test_interrupted_download_is_reported(
 
     received = []
     with (
-        patch.object(SMBStorageClient, "read_metadata", return_value=files),
-        patch.object(SMBStorageClient, "download", side_effect=download),
+        patch.object(SMBBackupClient, "read_metadata", return_value=files),
+        patch.object(SMBBackupClient, "download", side_effect=download),
     ):
         async with asyncio.timeout(10):
             with pytest.raises(BackupAgentError, match="Connection lost"):
@@ -595,7 +595,7 @@ async def test_interrupted_download_is_reported(
 
 @pytest.mark.parametrize("size", [0, 10, CHUNK_SIZE * 3 + 1])
 async def test_live_download(
-    hass: HomeAssistant, live_folder: SMBStorageClient, size: int
+    hass: HomeAssistant, live_folder: SMBBackupClient, size: int
 ) -> None:
     """The downloaded backup is identical and arrives in blocks."""
     agent = await setup_agent(hass, live_folder)
@@ -615,7 +615,7 @@ async def test_live_download(
 
 
 async def test_live_aborted_download(
-    hass: HomeAssistant, live_folder: SMBStorageClient
+    hass: HomeAssistant, live_folder: SMBBackupClient
 ) -> None:
     """The worker thread ends and releases the file if nobody reads anymore."""
     agent = await setup_agent(hass, live_folder)
@@ -637,7 +637,7 @@ async def test_live_aborted_download(
 
 
 async def test_live_cancelled_upload(
-    hass: HomeAssistant, live_folder: SMBStorageClient
+    hass: HomeAssistant, live_folder: SMBBackupClient
 ) -> None:
     """Cancelling during the transfer leaves no file behind."""
     agent = await setup_agent(hass, live_folder)

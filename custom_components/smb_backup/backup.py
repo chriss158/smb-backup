@@ -1,4 +1,4 @@
-"""Backup agent for SMB Storage."""
+"""Backup agent for SMB Backup."""
 
 import asyncio
 import io
@@ -31,8 +31,8 @@ from homeassistant.util.async_iterator import (
     AsyncIteratorWriter,
 )
 
-from . import SMBStorageConfigEntry
-from .client import CannotConnect, InvalidAuth, Readable, SMBStorageError
+from . import SMBBackupConfigEntry
+from .client import CannotConnect, InvalidAuth, Readable, SMBBackupError
 from .const import DATA_BACKUP_AGENT_LISTENERS, DOMAIN, LOGGER
 
 
@@ -40,7 +40,7 @@ async def async_get_backup_agents(
     hass: HomeAssistant,
 ) -> list[BackupAgent]:
     """Register the backup agents."""
-    entries: list[SMBStorageConfigEntry] = hass.config_entries.async_loaded_entries(
+    entries: list[SMBBackupConfigEntry] = hass.config_entries.async_loaded_entries(
         DOMAIN
     )
     return [SMBBackupAgent(hass, entry) for entry in entries]
@@ -102,14 +102,14 @@ class ProgressReader:
 
 
 class SMBBackupAgent(BackupAgent):
-    """SMB Backup Storage agent."""
+    """Backup location in one folder on an SMB share."""
 
     domain = DOMAIN
 
-    def __init__(self, hass: HomeAssistant, entry: SMBStorageConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: SMBBackupConfigEntry) -> None:
         """Initialize the SMBBackupAgent backup sync agent."""
         super().__init__()
-        self._entry: SMBStorageConfigEntry = entry
+        self._entry: SMBBackupConfigEntry = entry
         self._hass: HomeAssistant = hass
         self.name: str = entry.title
         self.unique_id: str = entry.entry_id
@@ -165,12 +165,12 @@ class SMBBackupAgent(BackupAgent):
                 await self._hass.async_add_executor_job(
                     data.client.upload, f"{name}.json", io.BytesIO(metadata)
                 )
-            except SMBStorageError:
+            except SMBBackupError:
                 try:
                     await self._hass.async_add_executor_job(
                         data.client.delete, f"{name}.tar"
                     )
-                except SMBStorageError as exc:
+                except SMBBackupError as exc:
                     LOGGER.warning(
                         "%s: Could not remove %s.tar after a failed upload, "
                         "delete it manually: %s",
@@ -193,7 +193,7 @@ class SMBBackupAgent(BackupAgent):
         backup_id: str,
         **kwargs: Any,
     ) -> None:
-        """Delete a backup file from SMB Storage."""
+        """Delete a backup from the share."""
         data = self._entry.runtime_data
         with self._translate_errors():
             await data.waker.async_ensure_ready()
@@ -208,7 +208,7 @@ class SMBBackupAgent(BackupAgent):
 
     @override
     async def async_list_backups(self, **kwargs: Any) -> list[AgentBackup]:
-        """List backups stored on SMB Storage."""
+        """List backups stored on the share."""
 
         backups = await self._async_known_backups()
         return list(backups.values())
@@ -290,7 +290,7 @@ class SMBBackupAgent(BackupAgent):
                 len(cached),
             )
             self._refresh_task = self._entry.async_create_background_task(
-                self._hass, self._async_refresh(), "smb_storage refresh"
+                self._hass, self._async_refresh(), "smb_backup refresh"
             )
         return cached
 
@@ -306,7 +306,7 @@ class SMBBackupAgent(BackupAgent):
         """Turn client errors into errors the backup manager understands."""
         try:
             yield
-        except SMBStorageError as exc:
+        except SMBBackupError as exc:
             LOGGER.debug("Reporting %s to Home Assistant: %s", type(exc).__name__, exc)
             if isinstance(exc, InvalidAuth):
                 self._entry.async_start_reauth(self._hass)

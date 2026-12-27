@@ -8,12 +8,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from custom_components.smb_storage.client import (
+from custom_components.smb_backup.client import (
     CannotConnect,
     InvalidAuth,
     PathNotFound,
 )
-from custom_components.smb_storage.wol import (
+from custom_components.smb_backup.wol import (
     WOL_PORT,
     HostWaker,
     build_magic_packet,
@@ -26,7 +26,7 @@ MAC = "aa:bb:cc:dd:ee:ff"
 @pytest.fixture
 def mock_send() -> Generator[MagicMock]:
     """Do not send real magic packets."""
-    with patch("custom_components.smb_storage.wol.send_magic_packet") as send:
+    with patch("custom_components.smb_backup.wol.send_magic_packet") as send:
         yield send
 
 
@@ -45,7 +45,7 @@ def test_send_magic_packet(socket_enabled: None) -> None:
         receiver.settimeout(2)
         port = receiver.getsockname()[1]
 
-        with patch("custom_components.smb_storage.wol.WOL_PORT", port):
+        with patch("custom_components.smb_backup.wol.WOL_PORT", port):
             send_magic_packet(MAC, "127.0.0.1")
 
         assert receiver.recv(1024) == build_magic_packet(MAC)
@@ -53,7 +53,7 @@ def test_send_magic_packet(socket_enabled: None) -> None:
 
 def test_send_magic_packet_uses_broadcast_by_default() -> None:
     """Without an address the whole local network is addressed."""
-    with patch("custom_components.smb_storage.wol.socket.socket") as socket_class:
+    with patch("custom_components.smb_backup.wol.socket.socket") as socket_class:
         send_magic_packet(MAC)
 
     sock = socket_class.return_value.__enter__.return_value

@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="custom_components/smb_storage/brand/icon@2x.png" alt="SMB Storage icon" width="160">
+<img src="custom_components/smb_backup/brand/icon@2x.png" alt="SMB Backup icon" width="160">
 
-# SMB Storage for Home Assistant
+# SMB Backup for Home Assistant
 
-[![Tests](https://github.com/chriss158/smb-storage/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/chriss158/smb-storage/actions/workflows/test.yml)
+[![Tests](https://github.com/chriss158/smb-backup/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/chriss158/smb-backup/actions/workflows/test.yml)
 [![Home Assistant 2026.12 or later](https://img.shields.io/badge/Home%20Assistant-2026.12%2B-18BCF2)](https://www.home-assistant.io)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -14,7 +14,7 @@ This custom integration saves backups on an SMB (Samba) share. When a backup is 
 
 <!-- ha-marketplace:exclude-start -->
 
-[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=chriss158&repository=smb-storage&category=integration)
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=chriss158&repository=smb-backup&category=integration)
 
 <!-- ha-marketplace:exclude-end -->
 
@@ -53,12 +53,12 @@ This integration is made for you if:
 The [Marketplace](https://www.home-assistant.io/integrations/marketplace/) is part of Home Assistant. Adding a repository from a link requires a GitHub account.
 
 1. Go to **Settings** > **Marketplace** and select **Add from link**.
-2. Enter `https://github.com/chriss158/smb-storage` and select **Add**.
-3. Open **SMB Storage** in the list and select **Install**.
+2. Enter `https://github.com/chriss158/smb-backup` and select **Add**.
+3. Open **SMB Backup** in the list and select **Install**.
 
 ### Manual
 
-1. Copy the folder `custom_components/smb_storage` to the folder `custom_components` in the configuration directory of Home Assistant.
+1. Copy the folder `custom_components/smb_backup` to the folder `custom_components` in the configuration directory of Home Assistant.
 2. Restart Home Assistant.
 
 <!-- ha-marketplace:exclude-end -->
@@ -68,7 +68,7 @@ The [Marketplace](https://www.home-assistant.io/integrations/marketplace/) is pa
 The host must be running during the setup, because the connection is tested.
 
 1. Go to **Settings** > **Devices & services** and select **Add integration**.
-2. Search for **SMB Storage** and fill in the form:
+2. Search for **SMB Backup** and fill in the form:
    - **Host**: Hostname or IP address.
    - **Share**: Name of the share, without the hostname. For `\\nas\backup`, enter `backup`.
    - **Folder**: Existing folder in the share, for example `home-assistant`. Leave empty to use the share itself.
@@ -138,19 +138,19 @@ The reason is shown under **Settings** > **System** > **Logs**:
 
 ### Reporting a problem
 
-1. Go to **Settings** > **Devices & services** > **SMB Storage** and select **Enable debug logging**.
+1. Go to **Settings** > **Devices & services** > **SMB Backup** and select **Enable debug logging**.
 2. Repeat the action that fails, then disable debug logging again to download the log.
 3. Select **Download diagnostics** in the menu of the entry.
-4. Open an [issue](https://github.com/chriss158/smb-storage/issues) and attach both files.
+4. Open an [issue](https://github.com/chriss158/smb-backup/issues) and attach both files.
 
 Host, username, password, and MAC address are removed from the diagnostics, but **not from the log**. The log can contain hostnames, IP addresses, and names of backups. Check it before you upload it.
 
 ## Removal
 
-1. Go to **Settings** > **Devices & services** > **SMB Storage** and delete the entry.
+1. Go to **Settings** > **Devices & services** > **SMB Backup** and delete the entry.
 2. Remove the files, depending on how the integration was installed:
-   - **Marketplace**: Open **SMB Storage** in the Marketplace and select **Uninstall** in the menu.
-   - **Manual**: Delete the folder `custom_components/smb_storage`.
+   - **Marketplace**: Open **SMB Backup** in the Marketplace and select **Uninstall** in the menu.
+   - **Manual**: Delete the folder `custom_components/smb_backup`.
 3. Restart Home Assistant.
 
 The backups on the share are not deleted.

@@ -38,38 +38,38 @@ class Writable(Protocol):
         ...
 
 
-class SMBStorageError(Exception):
+class SMBBackupError(Exception):
     """Base class for all client errors."""
 
     translation_key = "unknown"
 
 
-class CannotConnect(SMBStorageError):
+class CannotConnect(SMBBackupError):
     """The host is not reachable."""
 
     translation_key = "cannot_connect"
 
 
-class PathNotFound(SMBStorageError):
+class PathNotFound(SMBBackupError):
     """The share, folder or file does not exist."""
 
     translation_key = "path_not_found"
 
 
-class InvalidAuth(SMBStorageError):
+class InvalidAuth(SMBBackupError):
     """Invalid username or password."""
 
     translation_key = "invalid_auth"
 
 
-class AccessDenied(SMBStorageError):
+class AccessDenied(SMBBackupError):
     """The user is not allowed to access or change the path."""
 
     translation_key = "access_denied"
 
 
 @dataclass(frozen=True)
-class SMBStorageClient:
+class SMBBackupClient:
     """Access to one folder on an SMB share."""
 
     host: str
@@ -112,11 +112,11 @@ class SMBStorageClient:
                 raise PathNotFound(str(exc)) from exc
             if exc.ntstatus == NtStatus.STATUS_ACCESS_DENIED:
                 raise AccessDenied(str(exc)) from exc
-            raise SMBStorageError(str(exc)) from exc
+            raise SMBBackupError(str(exc)) from exc
         except SMBConnectionClosed as exc:
             raise CannotConnect(str(exc)) from exc
         except SMBException as exc:
-            raise SMBStorageError(str(exc)) from exc
+            raise SMBBackupError(str(exc)) from exc
         finally:
             smbclient.reset_connection_cache(
                 fail_on_error=False, connection_cache=cache
@@ -124,7 +124,7 @@ class SMBStorageClient:
 
     def check(self) -> None:
         """Raise an error if the folder is missing or not writable."""
-        probe = rf"{self._root}\.smb_storage_test.partial"
+        probe = rf"{self._root}\.smb_backup_test.partial"
         with self._connect() as options:
             with smbclient.open_file(probe, "wb", **options):
                 pass

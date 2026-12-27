@@ -18,19 +18,19 @@ from smbprotocol.exceptions import (
 )
 from smbprotocol.header import NtStatus
 
-from custom_components.smb_storage.client import (
+from custom_components.smb_backup.client import (
     CHUNK_SIZE,
     AccessDenied,
     CannotConnect,
     InvalidAuth,
     PathNotFound,
-    SMBStorageClient,
-    SMBStorageError,
+    SMBBackupClient,
+    SMBBackupError,
 )
 
 from .common import read_files
 
-CLIENT = SMBStorageClient(
+CLIENT = SMBBackupClient(
     host="nas.example",
     username="backup-user",
     password="test-password",
@@ -71,14 +71,14 @@ class FailingSource:
         ),
         (
             SMBOSError(NtStatus.STATUS_DISK_FULL, r"\\nas.example\backup"),
-            SMBStorageError,
+            SMBBackupError,
         ),
         (SMBConnectionClosed("Connection lost"), CannotConnect),
-        (SMBException("Unexpected"), SMBStorageError),
+        (SMBException("Unexpected"), SMBBackupError),
     ],
 )
 def test_errors_are_translated(
-    error: Exception, expected: type[SMBStorageError]
+    error: Exception, expected: type[SMBBackupError]
 ) -> None:
     """Library errors become client errors and the session is always closed."""
     with (
@@ -111,7 +111,7 @@ def test_leftover_partial_file_is_logged(
         patch("smbclient.reset_connection_cache"),
         patch("smbclient.open_file", side_effect=SMBException("Upload failed")),
         patch("smbclient.remove", side_effect=remove_error),
-        pytest.raises(SMBStorageError, match="Upload failed"),
+        pytest.raises(SMBBackupError, match="Upload failed"),
     ):
         CLIENT.upload("backup.tar", io.BytesIO(b"data"))
 
@@ -132,7 +132,7 @@ def test_check_writes_to_configured_folder(folder: str, path: str) -> None:
     ):
         replace(CLIENT, folder=folder).check()
 
-    probe = rf"{path}\.smb_storage_test.partial"
+    probe = rf"{path}\.smb_backup_test.partial"
     assert open_file.call_args.args == (probe, "wb")
     assert remove.call_args.args == (probe,)
 
@@ -152,14 +152,14 @@ def test_password_is_not_in_repr() -> None:
     assert "test-password" not in repr(CLIENT)
 
 
-def test_live_check(live_folder: SMBStorageClient) -> None:
+def test_live_check(live_folder: SMBBackupClient) -> None:
     """The check succeeds with valid settings and leaves no file behind."""
     live_folder.check()
 
     assert read_files(live_folder) == {}
 
 
-def test_live_wrong_password(live_client: SMBStorageClient) -> None:
+def test_live_wrong_password(live_client: SMBBackupClient) -> None:
     """A wrong password is reported as invalid authentication."""
     with pytest.raises(InvalidAuth):
         replace(live_client, password="wrong-password").check()
@@ -167,21 +167,21 @@ def test_live_wrong_password(live_client: SMBStorageClient) -> None:
 
 @pytest.mark.parametrize(("share", "folder"), [("missing", ""), ("backup", "missing")])
 def test_live_missing_share_or_folder(
-    live_client: SMBStorageClient, share: str, folder: str
+    live_client: SMBBackupClient, share: str, folder: str
 ) -> None:
     """A missing share and a missing folder are both reported."""
     with pytest.raises(PathNotFound):
         replace(live_client, share=share, folder=folder).check()
 
 
-def test_live_server_not_reachable(live_client: SMBStorageClient) -> None:
+def test_live_server_not_reachable(live_client: SMBBackupClient) -> None:
     """A closed port is reported as a connection problem."""
     with pytest.raises(CannotConnect):
         replace(live_client, port=1).check()
 
 
 @pytest.mark.parametrize("size", [0, 10, CHUNK_SIZE * 2 + 1])
-def test_live_upload(live_folder: SMBStorageClient, size: int) -> None:
+def test_live_upload(live_folder: SMBBackupClient, size: int) -> None:
     """The uploaded file is identical and no partial file is left."""
     data = os.urandom(size)
 
@@ -190,7 +190,7 @@ def test_live_upload(live_folder: SMBStorageClient, size: int) -> None:
     assert read_files(live_folder) == {"backup.tar": data}
 
 
-def test_live_upload_replaces_existing_file(live_folder: SMBStorageClient) -> None:
+def test_live_upload_replaces_existing_file(live_folder: SMBBackupClient) -> None:
     """Uploading the same name again replaces the file."""
     live_folder.upload("backup.tar", io.BytesIO(b"old"))
     live_folder.upload("backup.tar", io.BytesIO(b"new"))
@@ -198,7 +198,7 @@ def test_live_upload_replaces_existing_file(live_folder: SMBStorageClient) -> No
     assert read_files(live_folder) == {"backup.tar": b"new"}
 
 
-def test_live_failed_upload_keeps_existing_file(live_folder: SMBStorageClient) -> None:
+def test_live_failed_upload_keeps_existing_file(live_folder: SMBBackupClient) -> None:
     """A failed upload leaves neither a partial nor a damaged file."""
     live_folder.upload("backup.tar", io.BytesIO(b"old"))
 
@@ -209,7 +209,7 @@ def test_live_failed_upload_keeps_existing_file(live_folder: SMBStorageClient) -
 
 
 @pytest.mark.parametrize("size", [0, 10, CHUNK_SIZE * 2 + 1])
-def test_live_download(live_folder: SMBStorageClient, size: int) -> None:
+def test_live_download(live_folder: SMBBackupClient, size: int) -> None:
     """A downloaded file is identical to the uploaded one."""
     data = os.urandom(size)
     live_folder.upload("backup.tar", io.BytesIO(data))
@@ -220,7 +220,7 @@ def test_live_download(live_folder: SMBStorageClient, size: int) -> None:
     assert target.getvalue() == data
 
 
-def test_live_list_and_delete(live_folder: SMBStorageClient) -> None:
+def test_live_list_and_delete(live_folder: SMBBackupClient) -> None:
     """Only the given file is deleted."""
     assert live_folder.list_files() == []
     live_folder.upload("a.tar", io.BytesIO(b"a"))
@@ -232,7 +232,7 @@ def test_live_list_and_delete(live_folder: SMBStorageClient) -> None:
     assert live_folder.list_files() == ["b.tar"]
 
 
-def test_live_read_metadata(live_folder: SMBStorageClient) -> None:
+def test_live_read_metadata(live_folder: SMBBackupClient) -> None:
     """Only metadata with an archive next to it is returned."""
     for name in ("a.tar", "a.json", "only_archive.tar", "only_metadata.json"):
         live_folder.upload(name, io.BytesIO(name.encode()))
@@ -240,7 +240,7 @@ def test_live_read_metadata(live_folder: SMBStorageClient) -> None:
     assert live_folder.read_metadata() == {"a": b"a.json"}
 
 
-def test_live_missing_file(live_folder: SMBStorageClient) -> None:
+def test_live_missing_file(live_folder: SMBBackupClient) -> None:
     """Deleting or downloading a missing file is reported."""
     with pytest.raises(PathNotFound):
         live_folder.delete("missing.tar")

@@ -1,4 +1,4 @@
-"""Tests for setting up and unloading SMB Storage."""
+"""Tests for setting up and unloading SMB Backup."""
 
 from unittest.mock import patch
 
@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_BROADCAST_ADDRESS, CONF_MAC
 from homeassistant.core import HomeAssistant
 
-from custom_components.smb_storage.client import CannotConnect, SMBStorageClient
+from custom_components.smb_backup.client import CannotConnect, SMBBackupClient
 
 from .common import ENTRY_DATA, setup_entry
 
@@ -17,8 +17,8 @@ MAC = "aa:bb:cc:dd:ee:ff"
 async def test_setup_does_not_contact_the_server(hass: HomeAssistant) -> None:
     """The setup succeeds without connecting to or waking the server."""
     with (
-        patch.object(SMBStorageClient, "check", side_effect=CannotConnect) as check,
-        patch("custom_components.smb_storage.wol.send_magic_packet") as send,
+        patch.object(SMBBackupClient, "check", side_effect=CannotConnect) as check,
+        patch("custom_components.smb_backup.wol.send_magic_packet") as send,
     ):
         entry = await setup_entry(hass, {**ENTRY_DATA, CONF_MAC: MAC})
 
@@ -31,7 +31,7 @@ async def test_client_uses_entry_data(hass: HomeAssistant) -> None:
     """The client gets the data entered by the user."""
     entry = await setup_entry(hass, ENTRY_DATA)
 
-    assert entry.runtime_data.client == SMBStorageClient(
+    assert entry.runtime_data.client == SMBBackupClient(
         host="nas.example",
         username="backup-user",
         password="test-password",
@@ -58,9 +58,9 @@ async def test_waker_uses_entry_data(
 
     with (
         patch.object(
-            SMBStorageClient, "check", side_effect=[CannotConnect, None]
+            SMBBackupClient, "check", side_effect=[CannotConnect, None]
         ) as check,
-        patch("custom_components.smb_storage.wol.send_magic_packet") as send,
+        patch("custom_components.smb_backup.wol.send_magic_packet") as send,
         patch.object(waker, "_interval", 0),
     ):
         await waker.async_ensure_ready()
@@ -74,8 +74,8 @@ async def test_without_mac_the_server_is_not_woken(hass: HomeAssistant) -> None:
     entry = await setup_entry(hass, ENTRY_DATA)
 
     with (
-        patch.object(SMBStorageClient, "check", side_effect=CannotConnect),
-        patch("custom_components.smb_storage.wol.send_magic_packet") as send,
+        patch.object(SMBBackupClient, "check", side_effect=CannotConnect),
+        patch("custom_components.smb_backup.wol.send_magic_packet") as send,
         pytest.raises(CannotConnect),
     ):
         await entry.runtime_data.waker.async_ensure_ready()

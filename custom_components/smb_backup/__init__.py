@@ -1,4 +1,4 @@
-"""Integration for SMB Storage."""
+"""Integration for SMB Backup."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -16,7 +16,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 
 from .cache import BackupCache
-from .client import SMBStorageClient
+from .client import SMBBackupClient
 from .const import (
     CONF_FOLDER,
     CONF_SHARE,
@@ -28,20 +28,20 @@ from .wol import DEFAULT_BROADCAST_ADDRESS, HostWaker
 
 
 @dataclass
-class SMBStorageData:
+class SMBBackupData:
     """Objects shared by all parts of the integration."""
 
-    client: SMBStorageClient
+    client: SMBBackupClient
     waker: HostWaker
     cache: BackupCache
 
 
-type SMBStorageConfigEntry = ConfigEntry[SMBStorageData]
+type SMBBackupConfigEntry = ConfigEntry[SMBBackupData]
 
 
-def create_client(data: Mapping[str, Any]) -> SMBStorageClient:
+def create_client(data: Mapping[str, Any]) -> SMBBackupClient:
     """Create a client from the data entered by the user."""
-    return SMBStorageClient(
+    return SMBBackupClient(
         host=data[CONF_HOST],
         username=data[CONF_USERNAME],
         password=data[CONF_PASSWORD],
@@ -51,8 +51,8 @@ def create_client(data: Mapping[str, Any]) -> SMBStorageClient:
     )
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) -> bool:
-    """Set up SMB Storage from a config entry, the host may be off."""
+async def async_setup_entry(hass: HomeAssistant, entry: SMBBackupConfigEntry) -> bool:
+    """Set up SMB Backup from a config entry, the host may be off."""
     client = create_client(entry.data)
     cache = BackupCache(hass, entry.entry_id)
     await cache.async_load()
@@ -61,7 +61,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) -
         """Run the blocking check in a thread."""
         await hass.async_add_executor_job(client.check)
 
-    entry.runtime_data = SMBStorageData(
+    entry.runtime_data = SMBBackupData(
         client=client,
         waker=HostWaker(
             async_check,
@@ -87,8 +87,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) -
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) -> bool:
-    """Unload SMB Storage config entry."""
+async def async_unload_entry(hass: HomeAssistant, entry: SMBBackupConfigEntry) -> bool:
+    """Unload SMB Backup config entry."""
 
     LOGGER.debug(
         "Unloading %s integration for %s",
@@ -98,6 +98,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) 
     return True
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) -> None:
+async def async_remove_entry(hass: HomeAssistant, entry: SMBBackupConfigEntry) -> None:
     """Delete the cached list, the backups on the share are kept."""
     await BackupCache(hass, entry.entry_id).async_remove()

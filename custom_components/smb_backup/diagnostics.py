@@ -1,4 +1,4 @@
-"""Diagnostics for SMB Storage."""
+"""Diagnostics for SMB Backup."""
 
 from typing import Any
 
@@ -6,7 +6,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
-from . import SMBStorageConfigEntry
+from . import SMBBackupConfigEntry
 
 TO_REDACT = {
     CONF_HOST,
@@ -17,7 +17,7 @@ TO_REDACT = {
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: SMBStorageConfigEntry
+    hass: HomeAssistant, entry: SMBBackupConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
     data = entry.runtime_data
