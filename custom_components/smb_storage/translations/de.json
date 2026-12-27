@@ -7,8 +7,8 @@
       "access_denied": "Der Benutzer darf in diese Freigabe oder diesen Ordner nicht schreiben.",
       "cannot_connect": "Der Server ist nicht erreichbar. Prüfe den Host und ob der Server läuft.",
       "invalid_auth": "Der Server hat Benutzername oder Passwort abgelehnt.",
-      "invalid_broadcast_address": "Gib eine gültige IPv4-Adresse ein, zum Beispiel 192.168.1.255.",
-      "invalid_mac": "Gib eine gültige MAC-Adresse ein, zum Beispiel aa:bb:cc:dd:ee:ff.",
+      "invalid_broadcast_address": "Die Broadcast-Adresse ist ungültig. Gib eine IPv4-Adresse ein, zum Beispiel 192.168.1.255.",
+      "invalid_mac": "Die MAC-Adresse ist ungültig. Gib sie zum Beispiel so ein: aa:bb:cc:dd:ee:ff.",
       "path_not_found": "Die Freigabe oder der Ordner existiert auf dem Server nicht.",
       "unknown": "Der Server hat einen unerwarteten Fehler gemeldet. Details stehen im Log."
     },
@@ -18,23 +18,40 @@
         "description": "Gib die Daten der SMB-Freigabe ein, auf der Home Assistant seine Backups speichern soll.",
         "data": {
           "host": "Host",
-          "username": "Benutzername",
-          "password": "Passwort",
           "share": "Freigabe",
           "folder": "Ordner",
-          "mac": "MAC-Adresse",
-          "broadcast_address": "Broadcast-Adresse",
-          "port": "Port"
+          "username": "Benutzername",
+          "password": "Passwort"
         },
         "data_description": {
           "host": "Hostname oder IP-Adresse des Servers.",
-          "username": "Empfohlen ist ein eigener Benutzer, der nur auf die Backup-Freigabe zugreifen darf.",
-          "password": "Passwort dieses Benutzers auf dem Server.",
           "share": "Name der Freigabe, ohne Servernamen und Schrägstriche.",
           "folder": "Ordner innerhalb der Freigabe. Leer lassen, um Backups direkt in der Freigabe zu speichern.",
-          "mac": "Nur nötig, um den Server per Wake-on-LAN zu wecken. Leer lassen, wenn der Server immer läuft.",
-          "broadcast_address": "Wohin das Wake-on-LAN-Paket gesendet wird. Nur ändern, wenn der Server nicht aufwacht, zum Beispiel auf 192.168.1.255.",
-          "port": "SMB-Port des Servers, normalerweise 445."
+          "username": "Empfohlen ist ein eigener Benutzer, der nur auf die Backup-Freigabe zugreifen darf.",
+          "password": "Passwort dieses Benutzers auf dem Server."
+        },
+        "sections": {
+          "wake_on_lan": {
+            "name": "Wake-on-LAN",
+            "description": "Nur nötig, wenn der Server zeitweise ausgeschaltet ist und für Backups geweckt werden soll.",
+            "data": {
+              "mac": "MAC-Adresse",
+              "broadcast_address": "Broadcast-Adresse"
+            },
+            "data_description": {
+              "mac": "MAC-Adresse des Servers. Leer lassen, um den Server nie zu wecken.",
+              "broadcast_address": "Wohin das Wake-on-LAN-Paket gesendet wird. Nur ändern, wenn der Server nicht aufwacht, zum Beispiel auf 192.168.1.255."
+            }
+          },
+          "advanced": {
+            "name": "Erweitert",
+            "data": {
+              "port": "Port"
+            },
+            "data_description": {
+              "port": "SMB-Port des Servers, normalerweise 445."
+            }
+          }
         }
       },
       "reconfigure": {
@@ -42,23 +59,40 @@
         "description": "Der Server muss laufen, damit die neuen Einstellungen geprüft werden können. Vorhandene Backups werden nicht verschoben.",
         "data": {
           "host": "Host",
-          "username": "Benutzername",
-          "password": "Passwort",
           "share": "Freigabe",
           "folder": "Ordner",
-          "mac": "MAC-Adresse",
-          "broadcast_address": "Broadcast-Adresse",
-          "port": "Port"
+          "username": "Benutzername",
+          "password": "Passwort"
         },
         "data_description": {
           "host": "Hostname oder IP-Adresse des Servers.",
-          "username": "Empfohlen ist ein eigener Benutzer, der nur auf die Backup-Freigabe zugreifen darf.",
-          "password": "Das Passwort muss bei jeder Änderung neu eingegeben werden.",
           "share": "Name der Freigabe, ohne Servernamen und Schrägstriche.",
           "folder": "Ordner innerhalb der Freigabe. Leer lassen, um Backups direkt in der Freigabe zu speichern.",
-          "mac": "Nur nötig, um den Server per Wake-on-LAN zu wecken. Leer lassen, wenn der Server immer läuft.",
-          "broadcast_address": "Wohin das Wake-on-LAN-Paket gesendet wird. Nur ändern, wenn der Server nicht aufwacht, zum Beispiel auf 192.168.1.255.",
-          "port": "SMB-Port des Servers, normalerweise 445."
+          "username": "Empfohlen ist ein eigener Benutzer, der nur auf die Backup-Freigabe zugreifen darf.",
+          "password": "Das Passwort muss bei jeder Änderung neu eingegeben werden."
+        },
+        "sections": {
+          "wake_on_lan": {
+            "name": "Wake-on-LAN",
+            "description": "Nur nötig, wenn der Server zeitweise ausgeschaltet ist und für Backups geweckt werden soll.",
+            "data": {
+              "mac": "MAC-Adresse",
+              "broadcast_address": "Broadcast-Adresse"
+            },
+            "data_description": {
+              "mac": "MAC-Adresse des Servers. Leer lassen, um den Server nie zu wecken.",
+              "broadcast_address": "Wohin das Wake-on-LAN-Paket gesendet wird. Nur ändern, wenn der Server nicht aufwacht, zum Beispiel auf 192.168.1.255."
+            }
+          },
+          "advanced": {
+            "name": "Erweitert",
+            "data": {
+              "port": "Port"
+            },
+            "data_description": {
+              "port": "SMB-Port des Servers, normalerweise 445."
+            }
+          }
         }
       }
     }

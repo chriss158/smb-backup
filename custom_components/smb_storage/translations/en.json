@@ -7,8 +7,8 @@
       "access_denied": "The user is not allowed to write to this share or folder.",
       "cannot_connect": "The server could not be reached. Check the host and make sure the server is running.",
       "invalid_auth": "The server rejected the username or password.",
-      "invalid_broadcast_address": "Enter a valid IPv4 address, for example 192.168.1.255.",
-      "invalid_mac": "Enter a valid MAC address, for example aa:bb:cc:dd:ee:ff.",
+      "invalid_broadcast_address": "The broadcast address is invalid. Enter an IPv4 address, for example 192.168.1.255.",
+      "invalid_mac": "The MAC address is invalid. Enter it like this, for example: aa:bb:cc:dd:ee:ff.",
       "path_not_found": "The share or folder does not exist on the server.",
       "unknown": "The server reported an unexpected error. Check the logs for details."
     },
@@ -18,23 +18,40 @@
         "description": "Enter the details of the SMB share where Home Assistant should store its backups.",
         "data": {
           "host": "Host",
-          "username": "Username",
-          "password": "Password",
           "share": "Share",
           "folder": "Folder",
-          "mac": "MAC address",
-          "broadcast_address": "Broadcast address",
-          "port": "Port"
+          "username": "Username",
+          "password": "Password"
         },
         "data_description": {
           "host": "Hostname or IP address of the server.",
-          "username": "Use a separate user that can only access the backup share, if possible.",
-          "password": "Password of this user on the server.",
           "share": "Name of the share, without the server name or slashes.",
           "folder": "Folder inside the share. Leave empty to store backups directly in the share.",
-          "mac": "Only needed to wake the server with Wake-on-LAN. Leave empty if the server is always on.",
-          "broadcast_address": "Where the Wake-on-LAN packet is sent. Only change this if the server does not wake up, for example to 192.168.1.255.",
-          "port": "SMB port of the server, usually 445."
+          "username": "Use a separate user that can only access the backup share, if possible.",
+          "password": "Password of this user on the server."
+        },
+        "sections": {
+          "wake_on_lan": {
+            "name": "Wake-on-LAN",
+            "description": "Only needed if the server is sometimes off and should be woken up for backups.",
+            "data": {
+              "mac": "MAC address",
+              "broadcast_address": "Broadcast address"
+            },
+            "data_description": {
+              "mac": "MAC address of the server. Leave empty to never wake the server.",
+              "broadcast_address": "Where the Wake-on-LAN packet is sent. Only change this if the server does not wake up, for example to 192.168.1.255."
+            }
+          },
+          "advanced": {
+            "name": "Advanced",
+            "data": {
+              "port": "Port"
+            },
+            "data_description": {
+              "port": "SMB port of the server, usually 445."
+            }
+          }
         }
       },
       "reconfigure": {
@@ -42,23 +59,40 @@
         "description": "The server has to be running so that the new settings can be checked. Existing backups are not moved.",
         "data": {
           "host": "Host",
-          "username": "Username",
-          "password": "Password",
           "share": "Share",
           "folder": "Folder",
-          "mac": "MAC address",
-          "broadcast_address": "Broadcast address",
-          "port": "Port"
+          "username": "Username",
+          "password": "Password"
         },
         "data_description": {
           "host": "Hostname or IP address of the server.",
-          "username": "Use a separate user that can only access the backup share, if possible.",
-          "password": "The password has to be entered again for every change.",
           "share": "Name of the share, without the server name or slashes.",
           "folder": "Folder inside the share. Leave empty to store backups directly in the share.",
-          "mac": "Only needed to wake the server with Wake-on-LAN. Leave empty if the server is always on.",
-          "broadcast_address": "Where the Wake-on-LAN packet is sent. Only change this if the server does not wake up, for example to 192.168.1.255.",
-          "port": "SMB port of the server, usually 445."
+          "username": "Use a separate user that can only access the backup share, if possible.",
+          "password": "The password has to be entered again for every change."
+        },
+        "sections": {
+          "wake_on_lan": {
+            "name": "Wake-on-LAN",
+            "description": "Only needed if the server is sometimes off and should be woken up for backups.",
+            "data": {
+              "mac": "MAC address",
+              "broadcast_address": "Broadcast address"
+            },
+            "data_description": {
+              "mac": "MAC address of the server. Leave empty to never wake the server.",
+              "broadcast_address": "Where the Wake-on-LAN packet is sent. Only change this if the server does not wake up, for example to 192.168.1.255."
+            }
+          },
+          "advanced": {
+            "name": "Advanced",
+            "data": {
+              "port": "Port"
+            },
+            "data_description": {
+              "port": "SMB port of the server, usually 445."
+            }
+          }
         }
       }
     }

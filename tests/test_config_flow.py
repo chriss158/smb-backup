@@ -1,10 +1,11 @@
 # pyright: reportTypedDictNotRequiredAccess=false
 """Tests for the SMB Storage config flow."""
 
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import probatio
 import pytest
 from homeassistant.config_entries import SOURCE_USER, ConfigFlowResult
 from homeassistant.const import (
@@ -16,7 +17,7 @@ from homeassistant.const import (
     CONF_USERNAME,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, section
 
 from custom_components.smb_storage.client import (
     AccessDenied,
@@ -28,6 +29,8 @@ from custom_components.smb_storage.client import (
 )
 from custom_components.smb_storage.config_flow import normalize_mac
 from custom_components.smb_storage.const import CONF_FOLDER, CONF_SHARE, DOMAIN
+
+from .common import BACKUP, ENTRY_DATA, setup_entry
 
 # Only the required fields, as sent by the form when the optional ones are empty.
 USER_INPUT = {
@@ -45,6 +48,35 @@ def mock_check() -> Generator[MagicMock]:
         yield check
 
 
+def to_form(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Arrange the settings in sections, as the form sends them."""
+    form = dict(data)
+    for name, keys in {
+        "wake_on_lan": (CONF_MAC, CONF_BROADCAST_ADDRESS),
+        "advanced": (CONF_PORT,),
+    }.items():
+        form[name] = {key: form.pop(key) for key in keys if key in form}
+    return form
+
+
+def get_suggested_values(schema: probatio.Schema) -> dict[str, Any]:
+    """Return the values a form is prefilled with, including its sections."""
+    suggested: dict[str, Any] = {}
+    for key, value in schema.schema.items():
+        if isinstance(value, section):
+            suggested[str(key)] = get_suggested_values(value.schema)
+        elif key.description:
+            suggested[str(key)] = key.description["suggested_value"]
+    return suggested
+
+
+async def configure(
+    hass: HomeAssistant, flow_id: str, data: Mapping[str, Any]
+) -> ConfigFlowResult:
+    """Submit the form of an open dialog."""
+    return await hass.config_entries.flow.async_configure(flow_id, to_form(data))
+
+
 async def submit_form(
     hass: HomeAssistant, user_input: dict[str, Any]
 ) -> ConfigFlowResult:
@@ -55,7 +87,37 @@ async def submit_form(
     assert result["type"] is FlowResultType.FORM
     assert not result["errors"]
 
-    return await hass.config_entries.flow.async_configure(result["flow_id"], user_input)
+    return await configure(hass, result["flow_id"], user_input)
+
+
+def get_collapsed(result: ConfigFlowResult) -> dict[str, bool]:
+    """Return for each section of a form whether it is collapsed."""
+    assert result["data_schema"] is not None
+    return {
+        str(key): value.options["collapsed"]
+        for key, value in result["data_schema"].schema.items()
+        if isinstance(value, section)
+    }
+
+
+async def test_only_sections_with_errors_are_open(hass: HomeAssistant) -> None:
+    """Optional settings are hidden unless they have to be corrected."""
+    all_collapsed = {"wake_on_lan": True, "advanced": True}
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert get_collapsed(result) == all_collapsed
+
+    result = await configure(
+        hass, result["flow_id"], {**USER_INPUT, CONF_MAC: "invalid"}
+    )
+    assert get_collapsed(result) == {"wake_on_lan": False, "advanced": True}
+
+    # The next dialog must not be affected
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert get_collapsed(result) == all_collapsed
 
 
 async def test_create_entry_with_all_fields(hass: HomeAssistant) -> None:
@@ -139,9 +201,7 @@ async def test_connection_error_can_be_corrected(
     assert not hass.config_entries.async_entries(DOMAIN)
 
     mock_check.side_effect = None
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], USER_INPUT
-    )
+    result = await configure(hass, result["flow_id"], USER_INPUT)
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
@@ -153,12 +213,13 @@ async def test_invalid_mac_can_be_corrected(
     result = await submit_form(hass, {**USER_INPUT, CONF_MAC: "invalid"})
 
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {CONF_MAC: "invalid_mac"}
+    # Home Assistant does not show errors of fields inside a section
+    assert result["errors"] == {"wake_on_lan": "invalid_mac"}
     assert not hass.config_entries.async_entries(DOMAIN)
     mock_check.assert_not_called()
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {**USER_INPUT, CONF_MAC: "aa:bb:cc:dd:ee:ff"}
+    result = await configure(
+        hass, result["flow_id"], {**USER_INPUT, CONF_MAC: "aa:bb:cc:dd:ee:ff"}
     )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -173,11 +234,11 @@ async def test_invalid_broadcast_address_can_be_corrected(
     result = await submit_form(hass, {**USER_INPUT, CONF_BROADCAST_ADDRESS: address})
 
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {CONF_BROADCAST_ADDRESS: "invalid_broadcast_address"}
+    assert result["errors"] == {"wake_on_lan": "invalid_broadcast_address"}
     mock_check.assert_not_called()
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {**USER_INPUT, CONF_BROADCAST_ADDRESS: "192.0.2.255"}
+    result = await configure(
+        hass, result["flow_id"], {**USER_INPUT, CONF_BROADCAST_ADDRESS: "192.0.2.255"}
     )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -206,6 +267,107 @@ async def test_same_share_with_other_folder(hass: HomeAssistant) -> None:
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert len(hass.config_entries.async_entries(DOMAIN)) == 2
+
+
+async def test_reconfigure_form_shows_current_values(hass: HomeAssistant) -> None:
+    """The form is prefilled, but the password is not sent to the browser."""
+    entry = await setup_entry(hass, ENTRY_DATA)
+
+    result = await entry.start_reconfigure_flow(hass)
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+    assert result["data_schema"] is not None
+    assert get_suggested_values(result["data_schema"]) == to_form(
+        {key: value for key, value in ENTRY_DATA.items() if key != CONF_PASSWORD}
+    )
+
+
+@pytest.mark.parametrize(
+    ("title", "new_title"),
+    [
+        (r"\\nas.example\backup\ha", r"\\new.example\backup\ha"),
+        ("My storage", "My storage"),
+    ],
+)
+async def test_reconfigure_replaces_settings(
+    hass: HomeAssistant, title: str, new_title: str
+) -> None:
+    """New settings are used at once, a title chosen by the user is kept."""
+    old_data = {**ENTRY_DATA, CONF_MAC: "aa:bb:cc:dd:ee:ff"}
+    entry = await setup_entry(hass, old_data, title)
+    new_data = {
+        **ENTRY_DATA,
+        CONF_HOST: "new.example",
+        CONF_PASSWORD: "new-password",
+        CONF_BROADCAST_ADDRESS: "192.0.2.255",
+    }
+
+    result = await entry.start_reconfigure_flow(hass)
+    result = await configure(hass, result["flow_id"], new_data)
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.title == new_title
+    # The MAC address was left empty, so it must be gone
+    assert entry.data == new_data
+    assert entry.runtime_data.client.host == "new.example"
+    assert entry.runtime_data.client.password == "new-password"
+
+
+async def test_reconfigure_error_can_be_corrected(
+    hass: HomeAssistant, mock_check: MagicMock
+) -> None:
+    """Nothing is changed until the connection works."""
+    entry = await setup_entry(hass, ENTRY_DATA)
+    new_data = {**ENTRY_DATA, CONF_PASSWORD: "new-password"}
+    result = await entry.start_reconfigure_flow(hass)
+
+    mock_check.side_effect = InvalidAuth
+    result = await configure(hass, result["flow_id"], new_data)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert entry.data == ENTRY_DATA
+
+    mock_check.side_effect = None
+    result = await configure(hass, result["flow_id"], new_data)
+    await hass.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_PASSWORD] == "new-password"
+
+
+async def test_reconfigure_rejects_folder_of_other_entry(hass: HomeAssistant) -> None:
+    """Two entries must not use the same folder."""
+    entry = await setup_entry(hass, ENTRY_DATA)
+    other_data = {**ENTRY_DATA, CONF_FOLDER: "other"}
+    await setup_entry(hass, other_data)
+
+    result = await entry.start_reconfigure_flow(hass)
+    result = await configure(hass, result["flow_id"], other_data)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data == ENTRY_DATA
+
+
+@pytest.mark.parametrize(
+    ("changes", "is_kept"),
+    [({CONF_PASSWORD: "new-password"}, True), ({CONF_FOLDER: "other"}, False)],
+)
+async def test_reconfigure_forgets_backups_of_other_folder(
+    hass: HomeAssistant, changes: dict[str, str], is_kept: bool
+) -> None:
+    """The cached list only belongs to the folder it was read from."""
+    entry = await setup_entry(hass, ENTRY_DATA)
+    await entry.runtime_data.cache.async_update({"file": BACKUP})
+
+    result = await entry.start_reconfigure_flow(hass)
+    await configure(hass, result["flow_id"], {**ENTRY_DATA, **changes})
+    await hass.async_block_till_done()
+
+    expected = {"file": BACKUP} if is_kept else None
+    assert entry.runtime_data.cache.backups == expected
 
 
 @pytest.mark.parametrize(
