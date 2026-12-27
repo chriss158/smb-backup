@@ -4,7 +4,13 @@ import asyncio
 import io
 import json
 import re
-from collections.abc import AsyncIterator, Callable, Coroutine, Generator
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Callable,
+    Coroutine,
+    Generator,
+)
 from contextlib import contextmanager, suppress
 from functools import partial
 from typing import Any, override
@@ -18,7 +24,11 @@ from homeassistant.components.backup import (
     suggested_filename,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.util.async_iterator import AsyncIteratorReader
+from homeassistant.util.async_iterator import (
+    Abort,
+    AsyncIteratorReader,
+    AsyncIteratorWriter,
+)
 
 from . import SMBStorageConfigEntry
 from .client import Readable, SMBStorageError
@@ -110,7 +120,11 @@ class SMBBackupAgent(BackupAgent):
         **kwargs: Any,
     ) -> AsyncIterator[bytes]:
         """Download a backup file from SMB."""
-        raise BackupAgentError("Not implemented yet")
+        data = self._entry.runtime_data
+        with translate_errors():
+            await data.waker.async_ensure_ready()
+            name, _ = await self._async_find_backup(backup_id)
+        return self._async_stream_file(f"{name}.tar")
 
     @override
     async def async_upload_backup(
@@ -205,3 +219,25 @@ class SMBBackupAgent(BackupAgent):
             if backup.backup_id == backup_id:
                 return name, backup
         raise BackupNotFound(f"Backup {backup_id} not found")
+
+    async def _async_stream_file(self, name: str) -> AsyncGenerator[bytes]:
+        """Yield the contents of a file while a worker thread reads it."""
+        client = self._entry.runtime_data.client
+        writer = AsyncIteratorWriter(self._hass.loop)
+
+        def download() -> None:
+            """Run in the worker thread, an empty block marks the end."""
+            with suppress(Abort):
+                try:
+                    client.download(name, writer)
+                finally:
+                    writer.write(b"")
+
+        download_job = self._hass.async_add_executor_job(download)
+        try:
+            async for chunk in writer:
+                yield chunk
+            with translate_errors():
+                await download_job
+        finally:
+            writer.abort()

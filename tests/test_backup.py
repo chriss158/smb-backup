@@ -4,7 +4,7 @@ import asyncio
 import io
 import json
 import os
-from collections.abc import AsyncIterator, Generator
+from collections.abc import AsyncGenerator, AsyncIterator, Generator
 from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
@@ -27,6 +27,7 @@ from custom_components.smb_storage.client import (
     AccessDenied,
     CannotConnect,
     SMBStorageClient,
+    Writable,
 )
 from custom_components.smb_storage.const import (
     CONF_FOLDER,
@@ -391,6 +392,91 @@ async def test_live_concurrent_deletes(
 
     names = await hass.async_add_executor_job(live_folder_names, live_folder)
     assert sorted(names) == ["id0.json", "id0.tar"]
+
+
+async def test_download_wakes_the_host(hass: HomeAssistant) -> None:
+    """The host is woken before the backup is searched."""
+    agent = await setup_agent(hass)
+    calls = MagicMock()
+    calls.read_metadata.return_value = {}
+
+    with (
+        patch.object(HostWaker, "async_ensure_ready", side_effect=calls.wake),
+        patch.object(SMBStorageClient, "read_metadata", calls.read_metadata),
+        pytest.raises(BackupNotFound),
+    ):
+        await agent.async_download_backup("unknown")
+
+    assert calls.mock_calls == [call.wake(), call.read_metadata()]
+
+
+async def test_interrupted_download_is_reported(
+    hass: HomeAssistant, mock_check: MagicMock
+) -> None:
+    """A truncated download must not look like a complete one."""
+    agent = await setup_agent(hass)
+    files = {"Some_file_name": json.dumps(BACKUP.as_dict()).encode()}
+
+    def download(name: str, target: Writable) -> None:
+        """Write the first part, then lose the connection."""
+        assert name == "Some_file_name.tar"
+        target.write(b"first part")
+        raise CannotConnect("Connection lost")
+
+    received = []
+    with (
+        patch.object(SMBStorageClient, "read_metadata", return_value=files),
+        patch.object(SMBStorageClient, "download", side_effect=download),
+    ):
+        async with asyncio.timeout(10):
+            with pytest.raises(BackupAgentError, match="Connection lost"):
+                async for chunk in await agent.async_download_backup(BACKUP.backup_id):
+                    received.append(chunk)
+
+    assert received == [b"first part"]
+
+
+@pytest.mark.parametrize("size", [0, 10, CHUNK_SIZE * 3 + 1])
+async def test_live_download(
+    hass: HomeAssistant, live_folder: SMBStorageClient, size: int
+) -> None:
+    """The downloaded backup is identical and arrives in blocks."""
+    agent = await setup_agent(hass, live_folder)
+    data = os.urandom(size)
+    await agent.async_upload_backup(
+        open_stream=AsyncMock(return_value=stream(data)),
+        backup=BACKUP,
+        on_progress=MagicMock(),
+    )
+
+    async with asyncio.timeout(10):
+        download = await agent.async_download_backup(BACKUP.backup_id)
+        chunks = [chunk async for chunk in download]
+
+    assert b"".join(chunks) == data
+    assert all(len(chunk) <= CHUNK_SIZE for chunk in chunks)
+
+
+async def test_live_aborted_download(
+    hass: HomeAssistant, live_folder: SMBStorageClient
+) -> None:
+    """The worker thread ends and releases the file if nobody reads anymore."""
+    agent = await setup_agent(hass, live_folder)
+    await agent.async_upload_backup(
+        open_stream=AsyncMock(return_value=stream(b"x" * CHUNK_SIZE * 8)),
+        backup=BACKUP,
+        on_progress=MagicMock(),
+    )
+
+    download = await agent.async_download_backup(BACKUP.backup_id)
+    assert isinstance(download, AsyncGenerator)
+    async with asyncio.timeout(10):
+        await anext(download)
+        await download.aclose()
+        await hass.async_block_till_done()
+        await agent.async_delete_backup(BACKUP.backup_id)
+
+    assert await agent.async_list_backups() == []
 
 
 async def test_live_cancelled_upload(
