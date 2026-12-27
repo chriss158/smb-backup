@@ -53,6 +53,18 @@
           }
         }
       },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The host rejected the login for `{name}`.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "User with write access to the share.",
+          "password": "Password of this user."
+        }
+      },
       "reconfigure": {
         "title": "Change the SMB share",
         "description": "The host must be running. Existing backups are not moved.",

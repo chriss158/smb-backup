@@ -53,6 +53,18 @@
           }
         }
       },
+      "reauth_confirm": {
+        "title": "Neu anmelden",
+        "description": "Der Host hat die Anmeldung für `{name}` abgelehnt.",
+        "data": {
+          "username": "Benutzername",
+          "password": "Passwort"
+        },
+        "data_description": {
+          "username": "Benutzer mit Schreibzugriff auf die Freigabe.",
+          "password": "Passwort dieses Benutzers."
+        }
+      },
       "reconfigure": {
         "title": "SMB-Freigabe ändern",
         "description": "Der Host muss laufen. Vorhandene Backups werden nicht verschoben.",

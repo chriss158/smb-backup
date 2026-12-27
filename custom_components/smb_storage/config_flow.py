@@ -48,6 +48,15 @@ SECTIONS = {
     SECTION_ADVANCED: (CONF_PORT,),
 }
 
+REAUTH_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(CONF_USERNAME): str,
+        probatio.Required(CONF_PASSWORD): TextSelector(
+            config=TextSelectorConfig(type=TextSelectorType.PASSWORD)
+        ),
+    }
+)
+
 DATA_SCHEMA = probatio.Schema(
     {
         probatio.Required(CONF_HOST): str,
@@ -250,3 +259,33 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
             return {"base": "unknown"}
 
         return {}
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Start the dialog after the host rejected the login."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for new credentials."""
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = await self._async_test_connection({**entry.data, **user_input})
+            if not errors:
+                return self.async_update_reload_and_abort(
+                    entry, data_updates=user_input
+                )
+
+        suggested = {
+            CONF_USERNAME: user_input[CONF_USERNAME]
+            if user_input
+            else entry.data[CONF_USERNAME]
+        }
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=self.add_suggested_values_to_schema(REAUTH_SCHEMA, suggested),
+            errors=errors,
+        )

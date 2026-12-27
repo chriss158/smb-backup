@@ -370,6 +370,42 @@ async def test_reconfigure_forgets_backups_of_other_folder(
     assert entry.runtime_data.cache.backups == expected
 
 
+async def test_reauth_only_changes_credentials(
+    hass: HomeAssistant, mock_check: MagicMock
+) -> None:
+    """New credentials are checked first, all other settings are kept."""
+    data = {**ENTRY_DATA, CONF_MAC: "aa:bb:cc:dd:ee:ff"}
+    entry = await setup_entry(hass, data)
+    credentials = {CONF_USERNAME: "new-user", CONF_PASSWORD: "new-password"}
+
+    result = await entry.start_reauth_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reauth_confirm"
+    assert result["data_schema"] is not None
+    # The password is not sent to the browser
+    assert get_suggested_values(result["data_schema"]) == {
+        CONF_USERNAME: ENTRY_DATA[CONF_USERNAME]
+    }
+
+    mock_check.side_effect = InvalidAuth
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], credentials
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert entry.data == data
+
+    mock_check.side_effect = None
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], credentials
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.data == {**data, **credentials}
+    assert entry.runtime_data.client.password == "new-password"
+
+
 @pytest.mark.parametrize(
     "mac",
     ["aa:bb:cc:dd:ee:ff", "AA-BB-CC-DD-EE-FF", "aabb.ccdd.eeff", " AABBCCDDEEFF "],

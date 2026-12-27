@@ -27,7 +27,9 @@ from custom_components.smb_storage.client import (
     CHUNK_SIZE,
     AccessDenied,
     CannotConnect,
+    InvalidAuth,
     SMBStorageClient,
+    SMBStorageError,
     Writable,
 )
 from custom_components.smb_storage.const import (
@@ -181,6 +183,30 @@ async def test_upload_error_is_translated(
         )
 
     mock_upload.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("error", "flows"),
+    [
+        (InvalidAuth, ["reauth_confirm"]),
+        (AccessDenied, []),
+        (CannotConnect, []),
+    ],
+)
+async def test_only_rejected_login_asks_for_new_credentials(
+    hass: HomeAssistant, error: type[SMBStorageError], flows: list[str]
+) -> None:
+    """Home Assistant asks once, no matter how often the login is rejected."""
+    agent = await setup_agent(hass)
+
+    with patch.object(SMBStorageClient, "read_metadata", side_effect=error):
+        for _ in range(2):
+            with pytest.raises(BackupAgentError):
+                await agent.async_list_backups()
+    await hass.async_block_till_done()
+
+    in_progress = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [flow["step_id"] for flow in in_progress] == flows
 
 
 @pytest.mark.parametrize("delete_error", [None, CannotConnect("Still offline")])

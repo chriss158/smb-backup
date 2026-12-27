@@ -32,7 +32,7 @@ from homeassistant.util.async_iterator import (
 )
 
 from . import SMBStorageConfigEntry
-from .client import CannotConnect, Readable, SMBStorageError
+from .client import CannotConnect, InvalidAuth, Readable, SMBStorageError
 from .const import DATA_BACKUP_AGENT_LISTENERS, DOMAIN, LOGGER
 
 
@@ -64,16 +64,6 @@ def async_register_backup_agents_listener(
             del hass.data[DATA_BACKUP_AGENT_LISTENERS]
 
     return remove_listener
-
-
-@contextmanager
-def translate_errors() -> Generator[None]:
-    """Turn client errors into errors the backup manager understands."""
-    try:
-        yield
-    except SMBStorageError as exc:
-        LOGGER.debug("Reporting %s to Home Assistant: %s", type(exc).__name__, exc)
-        raise BackupAgentError(str(exc)) from exc
 
 
 def find_backup(
@@ -134,7 +124,7 @@ class SMBBackupAgent(BackupAgent):
     ) -> AsyncIterator[bytes]:
         """Download a backup file from SMB."""
         data = self._entry.runtime_data
-        with translate_errors():
+        with self._translate_errors():
             await data.waker.async_ensure_ready()
             name, _ = find_backup(await self._async_read_backups(), backup_id)
         LOGGER.debug("%s: Downloading %s.tar", self.name, name)
@@ -156,7 +146,7 @@ class SMBBackupAgent(BackupAgent):
         )
         metadata = json.dumps(backup.as_dict()).encode()
 
-        with translate_errors():
+        with self._translate_errors():
             await data.waker.async_ensure_ready()
             LOGGER.debug(
                 "%s: Uploading %s.tar (%d bytes)", self.name, name, backup.size
@@ -205,7 +195,7 @@ class SMBBackupAgent(BackupAgent):
     ) -> None:
         """Delete a backup file from SMB Storage."""
         data = self._entry.runtime_data
-        with translate_errors():
+        with self._translate_errors():
             await data.waker.async_ensure_ready()
             name, _ = find_backup(await self._async_read_backups(), backup_id)
             async with self._lock:
@@ -237,7 +227,7 @@ class SMBBackupAgent(BackupAgent):
         """Return all backups by file name without extension, never wake the host."""
         data = self._entry.runtime_data
 
-        with translate_errors():
+        with self._translate_errors():
             try:
                 async with self._lock:
                     files = await self._hass.async_add_executor_job(
@@ -281,7 +271,7 @@ class SMBBackupAgent(BackupAgent):
         try:
             async for chunk in writer:
                 yield chunk
-            with translate_errors():
+            with self._translate_errors():
                 await download_job
             LOGGER.debug("%s: Downloaded %s", self.name, name)
         finally:
@@ -310,3 +300,14 @@ class SMBBackupAgent(BackupAgent):
             await self._async_read_backups()
         except BackupAgentError as exc:
             LOGGER.warning("%s: Could not update the backup list: %s", self.name, exc)
+
+    @contextmanager
+    def _translate_errors(self) -> Generator[None]:
+        """Turn client errors into errors the backup manager understands."""
+        try:
+            yield
+        except SMBStorageError as exc:
+            LOGGER.debug("Reporting %s to Home Assistant: %s", type(exc).__name__, exc)
+            if isinstance(exc, InvalidAuth):
+                self._entry.async_start_reauth(self._hass)
+            raise BackupAgentError(str(exc)) from exc
