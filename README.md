@@ -37,7 +37,7 @@ This integration is made for you if:
 
 - Wakes the host when it is needed and waits until the share is available
 - Never wakes the host just to show the list of backups, the last known list is shown instead
-- Shows the free space on the share as a sensor
+- Shows the free space on the share as a sensor, with a [blueprint](#the-free-space-sensor) that notifies you when the share is almost full
 - Works without Wake-on-LAN if no MAC address is entered
 - Supports several shares or folders at the same time
 
