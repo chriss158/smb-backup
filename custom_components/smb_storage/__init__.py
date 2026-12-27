@@ -14,6 +14,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 
+from .cache import BackupCache
 from .client import SMBStorageClient
 from .const import CONF_FOLDER, CONF_SHARE, DATA_BACKUP_AGENT_LISTENERS, DOMAIN, LOGGER
 from .wol import HostWaker
@@ -25,6 +26,7 @@ class SMBStorageData:
 
     client: SMBStorageClient
     waker: HostWaker
+    cache: BackupCache
 
 
 type SMBStorageConfigEntry = ConfigEntry[SMBStorageData]
@@ -45,6 +47,8 @@ def create_client(data: Mapping[str, Any]) -> SMBStorageClient:
 async def async_setup_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) -> bool:
     """Set up SMB Storage from a config entry, the server may be off."""
     client = create_client(entry.data)
+    cache = BackupCache(hass, entry.entry_id)
+    await cache.async_load()
 
     async def async_check() -> None:
         """Run the blocking check in a thread."""
@@ -53,6 +57,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) -
     entry.runtime_data = SMBStorageData(
         client=client,
         waker=HostWaker(async_check, entry.data.get(CONF_MAC)),
+        cache=cache,
     )
 
     def async_notify_backup_listeners() -> None:
@@ -73,3 +78,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) 
         entry.title,
     )
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: SMBStorageConfigEntry) -> None:
+    """Delete the cached list, the backups on the share are kept."""
+    await BackupCache(hass, entry.entry_id).async_remove()

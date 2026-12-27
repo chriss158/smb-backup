@@ -3,6 +3,7 @@
 from typing import Any
 
 import smbclient
+from homeassistant.components.backup import AgentBackup
 from homeassistant.const import (
     CONF_HOST,
     CONF_PASSWORD,
@@ -12,7 +13,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.smb_storage.client import SMBStorageClient
+from custom_components.smb_storage.client import CHUNK_SIZE, SMBStorageClient
 from custom_components.smb_storage.const import CONF_FOLDER, CONF_SHARE, DOMAIN
 
 ENTRY_DATA = {
@@ -23,6 +24,20 @@ ENTRY_DATA = {
     CONF_FOLDER: "ha",
     CONF_PORT: 1445,
 }
+
+BACKUP = AgentBackup(
+    addons=[],
+    backup_id="abc123",
+    database_included=True,
+    date="2026-12-27T03:00:00+01:00",
+    extra_metadata={},
+    folders=[],
+    homeassistant_included=True,
+    homeassistant_version="2026.10.4",
+    name='Before update: "core" 1/2?',
+    protected=False,
+    size=CHUNK_SIZE * 3,
+)
 
 
 async def setup_entry(

@@ -37,21 +37,7 @@ from custom_components.smb_storage.const import (
 )
 from custom_components.smb_storage.wol import HostWaker
 
-from .common import ENTRY_DATA, read_files, setup_entry
-
-BACKUP = AgentBackup(
-    addons=[],
-    backup_id="abc123",
-    database_included=True,
-    date="2026-12-27T03:00:00+01:00",
-    extra_metadata={},
-    folders=[],
-    homeassistant_included=True,
-    homeassistant_version="2026.10.4",
-    name='Before update: "core" 1/2?',
-    protected=False,
-    size=CHUNK_SIZE * 3,
-)
+from .common import BACKUP, ENTRY_DATA, read_files, setup_entry
 
 
 @pytest.fixture(autouse=True)
