@@ -76,6 +76,16 @@ def translate_errors() -> Generator[None]:
         raise BackupAgentError(str(exc)) from exc
 
 
+def find_backup(
+    backups: dict[str, AgentBackup], backup_id: str
+) -> tuple[str, AgentBackup]:
+    """Return file name without extension and metadata of a backup."""
+    for name, backup in backups.items():
+        if backup_id == backup.backup_id:
+            return name, backup
+    raise BackupNotFound(f"Backup {backup_id} not found")
+
+
 class ProgressReader:
     """Report the number of bytes read so far."""
 
@@ -114,6 +124,7 @@ class SMBBackupAgent(BackupAgent):
         self.name: str = entry.title
         self.unique_id: str = entry.entry_id
         self._lock = asyncio.Lock()
+        self._refresh_task: asyncio.Task[None] | None = None
 
     @override
     async def async_download_backup(
@@ -125,7 +136,7 @@ class SMBBackupAgent(BackupAgent):
         data = self._entry.runtime_data
         with translate_errors():
             await data.waker.async_ensure_ready()
-            name, _ = await self._async_find_backup(backup_id)
+            name, _ = find_backup(await self._async_read_backups(), backup_id)
         LOGGER.debug("%s: Downloading %s.tar", self.name, name)
         return self._async_stream_file(f"{name}.tar")
 
@@ -196,7 +207,7 @@ class SMBBackupAgent(BackupAgent):
         data = self._entry.runtime_data
         with translate_errors():
             await data.waker.async_ensure_ready()
-            name, _ = await self._async_find_backup(backup_id)
+            name, _ = find_backup(await self._async_read_backups(), backup_id)
             async with self._lock:
                 for extension in (".tar", ".json"):
                     await self._hass.async_add_executor_job(
@@ -209,7 +220,7 @@ class SMBBackupAgent(BackupAgent):
     async def async_list_backups(self, **kwargs: Any) -> list[AgentBackup]:
         """List backups stored on SMB Storage."""
 
-        backups = await self._async_read_backups()
+        backups = await self._async_known_backups()
         return list(backups.values())
 
     @override
@@ -219,7 +230,7 @@ class SMBBackupAgent(BackupAgent):
         **kwargs: Any,
     ) -> AgentBackup:
         """Return a backup."""
-        _, backup = await self._async_find_backup(backup_id)
+        _, backup = find_backup(await self._async_known_backups(), backup_id)
         return backup
 
     async def _async_read_backups(self) -> dict[str, AgentBackup]:
@@ -236,7 +247,7 @@ class SMBBackupAgent(BackupAgent):
                 if data.cache.backups is None:
                     raise
                 LOGGER.debug(
-                    "%s: Host is not reachable, using %d cached backups: %s",
+                    "%s: Host is not reachable, keeping %d cached backups: %s",
                     self.name,
                     len(data.cache.backups),
                     exc,
@@ -252,13 +263,6 @@ class SMBBackupAgent(BackupAgent):
         LOGGER.debug("%s: Found %d backups on the share", self.name, len(backups))
         await data.cache.async_update(backups)
         return backups
-
-    async def _async_find_backup(self, backup_id: str) -> tuple[str, AgentBackup]:
-        """Return file name without extension and metadata of a backup."""
-        for name, backup in (await self._async_read_backups()).items():
-            if backup.backup_id == backup_id:
-                return name, backup
-        raise BackupNotFound(f"Backup {backup_id} not found")
 
     async def _async_stream_file(self, name: str) -> AsyncGenerator[bytes]:
         """Yield the contents of a file while a worker thread reads it."""
@@ -282,3 +286,27 @@ class SMBBackupAgent(BackupAgent):
             LOGGER.debug("%s: Downloaded %s", self.name, name)
         finally:
             writer.abort()
+
+    async def _async_known_backups(self) -> dict[str, AgentBackup]:
+        """Return the cached backups at once and refresh them in the background."""
+        cached = self._entry.runtime_data.cache.backups
+        if cached is None:
+            return await self._async_read_backups()
+
+        if self._refresh_task is None or self._refresh_task.done():
+            LOGGER.debug(
+                "%s: Showing %d cached backups, refreshing in the background",
+                self.name,
+                len(cached),
+            )
+            self._refresh_task = self._entry.async_create_background_task(
+                self._hass, self._async_refresh(), "smb_storage refresh"
+            )
+        return cached
+
+    async def _async_refresh(self) -> None:
+        """Update the cache, problems are only logged."""
+        try:
+            await self._async_read_backups()
+        except BackupAgentError as exc:
+            LOGGER.warning("%s: Could not update the backup list: %s", self.name, exc)

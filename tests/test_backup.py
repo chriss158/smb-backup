@@ -4,6 +4,7 @@ import asyncio
 import io
 import json
 import os
+import threading
 from collections.abc import AsyncGenerator, AsyncIterator, Generator
 from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, call, patch
@@ -45,6 +46,15 @@ async def setup_backup(hass: HomeAssistant) -> None:
     """Set up the backup integration of Home Assistant."""
     assert await async_setup_component(hass, "backup", {})
     await hass.async_block_till_done()
+
+
+@pytest.fixture
+async def live_folder(
+    hass: HomeAssistant, live_folder: SMBStorageClient
+) -> AsyncGenerator[SMBStorageClient]:
+    """Finish refreshing the list before the folder is deleted."""
+    yield live_folder
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 def get_agents(hass: HomeAssistant) -> dict[str, str]:
@@ -265,32 +275,78 @@ async def test_cached_list_while_the_host_is_off(hass: HomeAssistant) -> None:
     files = {"Some_file_name": json.dumps(BACKUP.as_dict()).encode()}
 
     with (
-        patch.object(
-            SMBStorageClient,
-            "read_metadata",
-            side_effect=[files, CannotConnect("Off"), CannotConnect("Off")],
-        ),
+        patch.object(SMBStorageClient, "read_metadata", return_value=files) as read,
         patch.object(HostWaker, "async_ensure_ready") as ensure_ready,
     ):
         assert await agent.async_list_backups() == [BACKUP]
-        assert await agent.async_list_backups() == [BACKUP]
-        assert await agent.async_get_backup(BACKUP.backup_id) == BACKUP
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        read.side_effect = CannotConnect("Off")
+        for _ in range(2):
+            assert await agent.async_list_backups() == [BACKUP]
+            assert await agent.async_get_backup(BACKUP.backup_id) == BACKUP
+            await hass.async_block_till_done(wait_background_tasks=True)
 
     ensure_ready.assert_not_called()
 
 
-async def test_cache_does_not_hide_other_errors(hass: HomeAssistant) -> None:
-    """Only a host that is off is expected, everything else is reported."""
+async def test_first_list_is_read_once(hass: HomeAssistant) -> None:
+    """The list was just read, so it is not refreshed right away."""
     agent = await setup_agent(hass)
 
-    with patch.object(
-        SMBStorageClient,
-        "read_metadata",
-        side_effect=[{}, AccessDenied("No read access")],
-    ):
+    with patch.object(SMBStorageClient, "read_metadata", return_value={}) as read:
         assert await agent.async_list_backups() == []
-        with pytest.raises(BackupAgentError, match="No read access"):
-            await agent.async_list_backups()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    read.assert_called_once()
+
+
+async def test_cached_list_does_not_wait_for_the_host(hass: HomeAssistant) -> None:
+    """The cached list is returned at once, the new one is used the next time."""
+    agent = await setup_agent(hass)
+    files = {"Some_file_name": json.dumps(BACKUP.as_dict()).encode()}
+    answer = threading.Event()
+    started = []
+
+    # A mock would run in the event loop, only a real function runs in a thread
+    def read_metadata(client: SMBStorageClient) -> dict[str, bytes]:
+        """Answer once the test allows it."""
+        started.append(client)
+        answer.wait(5)
+        return files
+
+    with patch.object(SMBStorageClient, "read_metadata", return_value={}):
+        assert await agent.async_list_backups() == []
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    with patch.object(SMBStorageClient, "read_metadata", read_metadata):
+        for _ in range(3):
+            assert await agent.async_list_backups() == []
+        assert not answer.is_set()
+
+        answer.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert len(started) == 1
+
+        assert await agent.async_list_backups() == [BACKUP]
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_failed_refresh_is_logged(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The cached list stays available and the problem is logged."""
+    agent = await setup_agent(hass)
+
+    with patch.object(SMBStorageClient, "read_metadata", return_value={}) as read:
+        assert await agent.async_list_backups() == []
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        read.side_effect = AccessDenied("No read access")
+        assert await agent.async_list_backups() == []
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert "Could not update the backup list: No read access" in caplog.text
 
 
 async def test_live_cache_follows_upload_and_delete(
