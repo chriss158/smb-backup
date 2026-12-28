@@ -10,6 +10,7 @@ from typing import Any, Protocol
 from uuid import uuid4
 
 import smbclient
+from smbprotocol.connection import Connection
 from smbprotocol.exceptions import (
     LogonFailure,
     SMBConnectionClosed,
@@ -92,12 +93,21 @@ class SMBBackupClient:
         """Open a session and yield the arguments for smbclient calls."""
         cache: dict[str, Any] = {}
         try:
+            # smbclient uses the same client ID for all connections, then Samba
+            # sometimes closes a new one while another one ends
+            connection = Connection(
+                uuid4(),
+                self.host,
+                port=self.port,
+            )
+            connection.connect(timeout=timeout)
+            cache[f"{self.host.lower()}:{self.port}"] = connection
+
             smbclient.register_session(
                 self.host,
                 username=self.username,
                 password=self.password,
                 port=self.port,
-                connection_timeout=timeout,
                 connection_cache=cache,
             )
             yield {"port": self.port, "connection_cache": cache}

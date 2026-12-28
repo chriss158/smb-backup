@@ -6,13 +6,15 @@ They are skipped if it is not configured or not running.
 
 import io
 import os
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 import smbclient
 from smbclient import SMBStatVolumeResult
+from smbprotocol.connection import Connection
 from smbprotocol.exceptions import (
     LogonFailure,
     SMBConnectionClosed,
@@ -55,6 +57,33 @@ class FailingSource:
         return self._blocks.pop()
 
 
+@pytest.fixture
+def mock_register() -> Generator[MagicMock]:
+    """Replace everything that needs the network to open and close a session."""
+    with (
+        patch.object(Connection, "connect"),
+        patch.object(Connection, "disconnect"),
+        patch("smbclient.register_session") as register,
+    ):
+        yield register
+
+
+def test_each_connection_has_its_own_client_id(mock_register: MagicMock) -> None:
+    """Samba may close a new connection if another one with the same ID ends."""
+    connections: list[Connection] = []
+    mock_register.side_effect = lambda *args, connection_cache, **kwargs: (
+        connections.extend(connection_cache.values())
+    )
+
+    with patch("smbclient.listdir", return_value=[]):
+        CLIENT.list_files()
+        CLIENT.list_files()
+
+    first, second = connections
+    assert first.client_guid != second.client_guid
+
+
+@pytest.mark.usefixtures("mock_register")
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
@@ -86,7 +115,6 @@ def test_errors_are_translated(
 ) -> None:
     """Library errors become client errors and the session is always closed."""
     with (
-        patch("smbclient.register_session"),
         patch("smbclient.remove", side_effect=error),
         patch("smbclient.reset_connection_cache") as reset,
         pytest.raises(expected) as exc_info,
@@ -98,6 +126,7 @@ def test_errors_are_translated(
     reset.assert_called_once()
 
 
+@pytest.mark.usefixtures("mock_register")
 @pytest.mark.parametrize(
     ("remove_error", "logged"),
     [
@@ -111,8 +140,6 @@ def test_leftover_partial_file_is_logged(
 ) -> None:
     """A warning names the unfinished file, but only if it may still exist."""
     with (
-        patch("smbclient.register_session"),
-        patch("smbclient.reset_connection_cache"),
         patch("smbclient.open_file", side_effect=SMBException("Upload failed")),
         patch("smbclient.remove", side_effect=remove_error),
         pytest.raises(SMBBackupError, match="Upload failed"),
@@ -122,6 +149,7 @@ def test_leftover_partial_file_is_logged(
     assert ("backup.tar.partial may be left on the share" in caplog.text) is logged
 
 
+@pytest.mark.usefixtures("mock_register")
 @pytest.mark.parametrize(
     ("folder", "path"),
     [("", r"\\nas.example\backup"), ("ha", r"\\nas.example\backup\ha")],
@@ -129,8 +157,6 @@ def test_leftover_partial_file_is_logged(
 def test_check_writes_to_configured_folder(folder: str, path: str) -> None:
     """The check creates and deletes a file in the share or the folder inside it."""
     with (
-        patch("smbclient.register_session"),
-        patch("smbclient.reset_connection_cache"),
         patch("smbclient.open_file") as open_file,
         patch("smbclient.remove") as remove,
     ):
@@ -143,26 +169,21 @@ def test_check_writes_to_configured_folder(folder: str, path: str) -> None:
     assert remove.call_args.args == (probe,)
 
 
+@pytest.mark.usefixtures("mock_register")
 def test_list_files_ignores_partial_uploads() -> None:
     """Files of an aborted upload are not listed."""
-    with (
-        patch("smbclient.register_session"),
-        patch("smbclient.reset_connection_cache"),
-        patch("smbclient.listdir", return_value=["a.tar", "b.tar.partial"]),
-    ):
+    with patch("smbclient.listdir", return_value=["a.tar", "b.tar.partial"]):
         assert CLIENT.list_files() == ["a.tar"]
 
 
+@pytest.mark.usefixtures("mock_register")
 def test_free_space_respects_the_quota_of_the_user() -> None:
     """The space that the user can use counts, not that of the whole disk."""
     volume = SMBStatVolumeResult(
         total_size=1000, caller_available_size=200, actual_available_size=500
     )
 
-    with (
-        patch("smbclient.register_session"),
-        patch("smbclient.stat_volume", return_value=volume) as stat_volume,
-    ):
+    with patch("smbclient.stat_volume", return_value=volume) as stat_volume:
         assert replace(CLIENT, folder="ha").free_space() == 200
 
     assert stat_volume.call_args.args == (r"\\nas.example\backup\ha",)
