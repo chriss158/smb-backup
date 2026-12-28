@@ -5,28 +5,22 @@ from collections.abc import Mapping
 from ipaddress import IPv4Address
 from typing import Any, override
 
-import probatio
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.const import (
     CONF_BROADCAST_ADDRESS,
     CONF_HOST,
     CONF_MAC,
     CONF_PASSWORD,
-    CONF_PORT,
     CONF_USERNAME,
 )
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers.device_registry import format_mac
-from homeassistant.helpers.selector import (
-    TextSelector,
-    TextSelectorConfig,
-    TextSelectorType,
-)
 
 from . import create_client
 from .cache import BackupCache
 from .client import (
     SMBBackupError,
+    build_path,
 )
 from .const import (
     CONF_FOLDER,
@@ -34,63 +28,18 @@ from .const import (
     DOMAIN,
     LOGGER,
 )
-from .wol import DEFAULT_BROADCAST_ADDRESS
-
-SECTION_WAKE_ON_LAN = "wake_on_lan"
-SECTION_ADVANCED = "advanced"
-
-SECTIONS = {
-    SECTION_WAKE_ON_LAN: (CONF_MAC, CONF_BROADCAST_ADDRESS),
-    SECTION_ADVANCED: (CONF_PORT,),
-}
-
-REAUTH_SCHEMA = probatio.Schema(
-    {
-        probatio.Required(CONF_USERNAME): str,
-        probatio.Required(CONF_PASSWORD): TextSelector(
-            config=TextSelectorConfig(type=TextSelectorType.PASSWORD)
-        ),
-    }
-)
-
-DATA_SCHEMA = probatio.Schema(
-    {
-        probatio.Required(CONF_HOST): str,
-        probatio.Required(CONF_SHARE): str,
-        probatio.Optional(CONF_FOLDER, default=""): str,
-        probatio.Required(CONF_USERNAME): str,
-        probatio.Required(CONF_PASSWORD): TextSelector(
-            config=TextSelectorConfig(type=TextSelectorType.PASSWORD)
-        ),
-        probatio.Required(SECTION_WAKE_ON_LAN): section(
-            probatio.Schema(
-                {
-                    probatio.Optional(CONF_MAC): str,
-                    probatio.Optional(
-                        CONF_BROADCAST_ADDRESS, default=DEFAULT_BROADCAST_ADDRESS
-                    ): str,
-                }
-            ),
-            {"collapsed": True},
-        ),
-        probatio.Required(SECTION_ADVANCED): section(
-            probatio.Schema(
-                {
-                    probatio.Required(CONF_PORT, default=445): int,
-                }
-            ),
-            {"collapsed": True},
-        ),
-    }
+from .schemas import (
+    DATA_SCHEMA,
+    REAUTH_SCHEMA,
+    SECTION_WAKE_ON_LAN,
+    flatten_sections,
+    nest_sections,
 )
 
 
 def generate_title(data: Mapping[str, Any]) -> str:
     r"""Return the path \\host\share\folder, used as the default title."""
-    host = data[CONF_HOST]
-    share = data[CONF_SHARE]
-    folder = data[CONF_FOLDER]
-    return rf"\\{host}\{share}" + (rf"\{folder}" if folder else "")
+    return build_path(data[CONF_HOST], data[CONF_SHARE], data.get(CONF_FOLDER, ""))
 
 
 def normalize_mac(mac: str) -> str:
@@ -103,29 +52,10 @@ def normalize_mac(mac: str) -> str:
     return mac_addr
 
 
-def flatten_sections(user_input: Mapping[str, Any]) -> dict[str, Any]:
-    """Move the settings out of their form sections."""
-    data = dict(user_input)
-    for name in SECTIONS:
-        values = data.pop(name, {})
-        data.update(values)
-    return data
-
-
-def nest_sections(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Move the settings into their form sections."""
-    nested = dict(data)
-    for name, keys in SECTIONS.items():
-        values = {}
-        for key in keys:
-            if key in nested:
-                values[key] = nested.pop(key)
-        nested[name] = values
-    return nested
-
-
 class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
     """Handle an SMB Backup config flow."""
+
+    # region Steps
 
     # Home Assistant calls a step without input to open the form, and again with
     # the input each time the form is submitted.
@@ -165,6 +95,40 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
             key: value for key, value in entry.data.items() if key != CONF_PASSWORD
         }
         return self._show_settings_form("reconfigure", user_input or current, errors)
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Start the dialog after the host rejected the login."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for new credentials."""
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = await self._async_test_connection({**entry.data, **user_input})
+            if not errors:
+                return self.async_update_reload_and_abort(
+                    entry, data_updates=user_input
+                )
+
+        suggested = {
+            CONF_USERNAME: user_input[CONF_USERNAME]
+            if user_input
+            else entry.data[CONF_USERNAME]
+        }
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=self.add_suggested_values_to_schema(REAUTH_SCHEMA, suggested),
+            errors=errors,
+        )
+
+    # endregion
+
+    # region Helpers
 
     async def _async_update_entry(
         self, entry: ConfigEntry, user_input: dict[str, Any]
@@ -246,32 +210,4 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
 
         return {}
 
-    async def async_step_reauth(
-        self, entry_data: Mapping[str, Any]
-    ) -> ConfigFlowResult:
-        """Start the dialog after the host rejected the login."""
-        return await self.async_step_reauth_confirm()
-
-    async def async_step_reauth_confirm(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Ask for new credentials."""
-        entry = self._get_reauth_entry()
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            errors = await self._async_test_connection({**entry.data, **user_input})
-            if not errors:
-                return self.async_update_reload_and_abort(
-                    entry, data_updates=user_input
-                )
-
-        suggested = {
-            CONF_USERNAME: user_input[CONF_USERNAME]
-            if user_input
-            else entry.data[CONF_USERNAME]
-        }
-        return self.async_show_form(
-            step_id="reauth_confirm",
-            data_schema=self.add_suggested_values_to_schema(REAUTH_SCHEMA, suggested),
-            errors=errors,
-        )
+    # endregion

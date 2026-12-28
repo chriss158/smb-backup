@@ -44,10 +44,6 @@ class BackupCache:
             {name: backup.as_dict() for name, backup in backups.items()}
         )
 
-    async def async_remove(self) -> None:
-        """Delete the file."""
-        await self._store.async_remove()
-
     async def async_add(self, name: str, backup: AgentBackup) -> None:
         """Add an uploaded backup, unless the list is still unknown."""
         if self.backups is not None:
@@ -59,6 +55,10 @@ class BackupCache:
             await self.async_update(
                 {n: b for n, b in self.backups.items() if n != name}
             )
+
+    async def async_remove(self) -> None:
+        """Delete the file."""
+        await self._store.async_remove()
 
     def exists(self, backup_id: str) -> bool:
         """Return True if the backup is in the last known list."""

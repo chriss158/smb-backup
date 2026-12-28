@@ -24,20 +24,7 @@ LOGGER = logging.getLogger(__name__)
 CHUNK_SIZE = 1024 * 1024
 
 
-class Readable(Protocol):
-    """Anything that can be read in blocks."""
-
-    def read(self, n: int = -1, /) -> bytes:
-        """Read up to n bytes, empty at the end."""
-        ...
-
-
-class Writable(Protocol):
-    """Anything that can be written to in blocks."""
-
-    def write(self, data: bytes, /) -> int:
-        """Write data and return the number of bytes written."""
-        ...
+# region Errors
 
 
 class SMBBackupError(Exception):
@@ -70,6 +57,54 @@ class AccessDenied(SMBBackupError):
     translation_key = "access_denied"
 
 
+def to_client_error(exc: Exception) -> SMBBackupError:
+    """Return the client error for an error of the SMB library."""
+    if isinstance(exc, LogonFailure):
+        return InvalidAuth(str(exc))
+    if isinstance(exc, SMBOSError):
+        if (
+            exc.errno == errno.ENOENT
+            or exc.ntstatus == NtStatus.STATUS_BAD_NETWORK_NAME
+        ):
+            return PathNotFound(str(exc))
+        if exc.ntstatus == NtStatus.STATUS_ACCESS_DENIED:
+            return AccessDenied(str(exc))
+        return SMBBackupError(str(exc))
+    # A lost connection can also raise plain socket errors
+    if isinstance(exc, (ValueError, SMBConnectionClosed, OSError)):
+        return CannotConnect(str(exc))
+    return SMBBackupError(str(exc))
+
+
+# endregion
+
+# region Protocols
+
+
+class Readable(Protocol):
+    """Anything that can be read in blocks."""
+
+    def read(self, n: int = -1, /) -> bytes:
+        """Read up to n bytes, empty at the end."""
+        ...
+
+
+class Writable(Protocol):
+    """Anything that can be written to in blocks."""
+
+    def write(self, data: bytes, /) -> int:
+        """Write data and return the number of bytes written."""
+        ...
+
+
+# endregion
+
+
+def build_path(host: str, share: str, folder: str) -> str:
+    r"""Return the path as \\host\share or \\host\share\folder."""
+    return rf"\\{host}\{share}" + (rf"\{folder}" if folder else "")
+
+
 @dataclass(frozen=True)
 class SMBBackupClient:
     """Access to one folder on an SMB share."""
@@ -81,12 +116,12 @@ class SMBBackupClient:
     folder: str = ""
     port: int = 445
 
+    # region Connection
+
     @property
     def _root(self) -> str:
         r"""Return the path as \\host\share or \\host\share\folder."""
-        return rf"\\{self.host}\{self.share}" + (
-            rf"\{self.folder}" if self.folder else ""
-        )
+        return build_path(self.host, self.share, self.folder)
 
     @contextmanager
     def _connect(self, timeout: int = 10) -> Generator[dict[str, Any]]:
@@ -111,28 +146,16 @@ class SMBBackupClient:
                 connection_cache=cache,
             )
             yield {"port": self.port, "connection_cache": cache}
-        except ValueError as exc:
-            raise CannotConnect(str(exc)) from exc
-        except LogonFailure as exc:
-            raise InvalidAuth(str(exc)) from exc
-        except SMBOSError as exc:
-            if (
-                exc.errno == errno.ENOENT
-                or exc.ntstatus == NtStatus.STATUS_BAD_NETWORK_NAME
-            ):
-                raise PathNotFound(str(exc)) from exc
-            if exc.ntstatus == NtStatus.STATUS_ACCESS_DENIED:
-                raise AccessDenied(str(exc)) from exc
-            raise SMBBackupError(str(exc)) from exc
-        except (SMBConnectionClosed, OSError) as exc:
-            # A lost connection can also raise plain socket errors
-            raise CannotConnect(str(exc)) from exc
-        except SMBException as exc:
-            raise SMBBackupError(str(exc)) from exc
+        except (ValueError, OSError, SMBException) as exc:
+            raise to_client_error(exc) from exc
         finally:
             smbclient.reset_connection_cache(
                 fail_on_error=False, connection_cache=cache
             )
+
+    # endregion
+
+    # region Folder
 
     def check(self) -> None:
         """Raise an error if the folder is missing or not writable."""
@@ -141,6 +164,17 @@ class SMBBackupClient:
             with smbclient.open_file(probe, "wb", **options):
                 pass
             smbclient.remove(probe, **options)
+
+    def free_space(self) -> int:
+        """Return the available space for the user in the folder."""
+        with self._connect(timeout=3) as options:
+            volume = smbclient.stat_volume(self._root, **options)
+        available: int = volume.caller_available_size
+        return available
+
+    # endregion
+
+    # region Files
 
     def upload(self, name: str, source: Readable) -> None:
         """Store source as a file, which only appears once it is complete."""
@@ -165,17 +199,6 @@ class SMBBackupClient:
                         )
                 raise
 
-    def list_files(self) -> list[str]:
-        """Return the names of all complete files in the folder."""
-        with self._connect() as options:
-            names = smbclient.listdir(self._root, **options)
-        return [name for name in names if not name.endswith(".partial")]
-
-    def delete(self, name: str) -> None:
-        """Delete a file."""
-        with self._connect() as options:
-            smbclient.remove(rf"{self._root}\{name}", **options)
-
     def download(self, name: str, target: Writable) -> None:
         """Write the contents of a file to target."""
         with (
@@ -183,6 +206,11 @@ class SMBBackupClient:
             smbclient.open_file(rf"{self._root}\{name}", "rb", **options) as file,
         ):
             shutil.copyfileobj(file, target, CHUNK_SIZE)
+
+    def delete(self, name: str) -> None:
+        """Delete a file."""
+        with self._connect() as options:
+            smbclient.remove(rf"{self._root}\{name}", **options)
 
     def read_metadata(self) -> dict[str, bytes]:
         """Return the metadata of all backups by file name without extension."""
@@ -202,9 +230,4 @@ class SMBBackupClient:
 
         return metadata
 
-    def free_space(self) -> int:
-        """Return the available space for the user in the folder."""
-        with self._connect(timeout=3) as options:
-            volume = smbclient.stat_volume(self._root, **options)
-        available: int = volume.caller_available_size
-        return available
+    # endregion

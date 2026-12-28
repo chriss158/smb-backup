@@ -75,9 +75,9 @@ def test_each_connection_has_its_own_client_id(mock_register: MagicMock) -> None
         connections.extend(connection_cache.values())
     )
 
-    with patch("smbclient.listdir", return_value=[]):
-        CLIENT.list_files()
-        CLIENT.list_files()
+    with patch("smbclient.remove"):
+        CLIENT.delete("a.tar")
+        CLIENT.delete("b.tar")
 
     first, second = connections
     assert first.client_guid != second.client_guid
@@ -170,10 +170,10 @@ def test_check_writes_to_configured_folder(folder: str, path: str) -> None:
 
 
 @pytest.mark.usefixtures("mock_register")
-def test_list_files_ignores_partial_uploads() -> None:
-    """Files of an aborted upload are not listed."""
-    with patch("smbclient.listdir", return_value=["a.tar", "b.tar.partial"]):
-        assert CLIENT.list_files() == ["a.tar"]
+def test_read_metadata_ignores_partial_uploads() -> None:
+    """Metadata does not count if the archive next to it is incomplete."""
+    with patch("smbclient.listdir", return_value=["a.json", "a.tar.partial"]):
+        assert CLIENT.read_metadata() == {}
 
 
 @pytest.mark.usefixtures("mock_register")
@@ -267,16 +267,14 @@ def test_live_download(live_folder: SMBBackupClient, size: int) -> None:
     assert target.getvalue() == data
 
 
-def test_live_list_and_delete(live_folder: SMBBackupClient) -> None:
+def test_live_delete(live_folder: SMBBackupClient) -> None:
     """Only the given file is deleted."""
-    assert live_folder.list_files() == []
     live_folder.upload("a.tar", io.BytesIO(b"a"))
     live_folder.upload("b.tar", io.BytesIO(b"b"))
-    assert sorted(live_folder.list_files()) == ["a.tar", "b.tar"]
 
     live_folder.delete("a.tar")
 
-    assert live_folder.list_files() == ["b.tar"]
+    assert read_files(live_folder) == {"b.tar": b"b"}
 
 
 def test_live_read_metadata(live_folder: SMBBackupClient) -> None:

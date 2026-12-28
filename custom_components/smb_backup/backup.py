@@ -12,12 +12,10 @@ from collections.abc import (
     Coroutine,
     Generator,
 )
-from contextlib import contextmanager, suppress
-from datetime import datetime
+from contextlib import aclosing, contextmanager
 from functools import partial
 from typing import Any, override
 
-from homeassistant.components import persistent_notification
 from homeassistant.components.backup import (
     AgentBackup,
     BackupAgent,
@@ -28,17 +26,15 @@ from homeassistant.components.backup import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.translation import async_get_translations
-from homeassistant.util import dt as dt_util
 from homeassistant.util.async_iterator import (
-    Abort,
     AsyncIteratorReader,
-    AsyncIteratorWriter,
 )
 
 from . import SMBBackupConfigEntry
-from .client import CannotConnect, InvalidAuth, Readable, SMBBackupError
+from .client import CannotConnect, InvalidAuth, SMBBackupError
 from .const import DATA_BACKUP_AGENT_LISTENERS, DOMAIN, LOGGER, SIGNAL_HOST_REACHED
+from .notifications import DeleteNotification
+from .streams import ProgressReader, async_stream_from_thread
 
 
 async def async_get_backup_agents(
@@ -81,29 +77,9 @@ def find_backup(
     raise BackupNotFound(f"Backup {backup_id} not found")
 
 
-class ProgressReader:
-    """Report the number of bytes read so far."""
-
-    def __init__(
-        self,
-        source: Readable,
-        loop: asyncio.AbstractEventLoop,
-        on_progress: OnProgressCallback,
-    ) -> None:
-        """Wrap a source."""
-        self._source = source
-        self._loop = loop
-        self._on_progress = on_progress
-        self._total = 0
-
-    def read(self, n: int = -1, /) -> bytes:
-        """Read a block in the worker thread, report it in the event loop."""
-        data = self._source.read(n)
-        self._total += len(data)
-        self._loop.call_soon_threadsafe(
-            partial(self._on_progress, bytes_uploaded=self._total)
-        )
-        return data
+def get_file_name(backup: AgentBackup) -> str:
+    """Return a file name without extension that is allowed on SMB shares."""
+    return re.sub(r'[<>:"/\\|?*]', "_", suggested_filename(backup)).removesuffix(".tar")
 
 
 class SMBBackupAgent(BackupAgent):
@@ -121,6 +97,8 @@ class SMBBackupAgent(BackupAgent):
         self._lock = asyncio.Lock()
         self._refresh_task: asyncio.Task[None] | None = None
 
+    # region Called by Home Assistant
+
     @override
     async def async_download_backup(
         self,
@@ -128,10 +106,7 @@ class SMBBackupAgent(BackupAgent):
         **kwargs: Any,
     ) -> AsyncIterator[bytes]:
         """Download a backup file from SMB."""
-        data = self._entry.runtime_data
-        with self._translate_errors():
-            await data.waker.async_ensure_ready()
-        name, _ = find_backup(await self._async_read_backups(), backup_id)
+        name = await self._async_wake_and_find(backup_id)
         LOGGER.debug("%s: Downloading %s.tar", self.name, name)
         return self._async_stream_file(f"{name}.tar")
 
@@ -146,46 +121,21 @@ class SMBBackupAgent(BackupAgent):
     ) -> None:
         """Upload a backup, the metadata is written last."""
         data = self._entry.runtime_data
-        name = re.sub(r'[<>:"/\\|?*]', "_", suggested_filename(backup)).removesuffix(
-            ".tar"
-        )
-        metadata = json.dumps(backup.as_dict()).encode()
+        name = get_file_name(backup)
 
         with self._translate_errors():
             await data.waker.async_ensure_ready()
             LOGGER.debug(
                 "%s: Uploading %s.tar (%d bytes)", self.name, name, backup.size
             )
+
             started = time.monotonic()
-            reader = AsyncIteratorReader(self._hass.loop, await open_stream())
-            source = ProgressReader(reader, self._hass.loop, on_progress)
-            try:
-                await self._hass.async_add_executor_job(
-                    data.client.upload, f"{name}.tar", source
-                )
-            finally:
-                reader.abort()
+            await self._async_upload_archive(name, await open_stream(), on_progress)
 
             # Otherwise a list that was read before could replace the new cache
             async with self._lock:
-                try:
-                    await self._hass.async_add_executor_job(
-                        data.client.upload, f"{name}.json", io.BytesIO(metadata)
-                    )
-                except SMBBackupError:
-                    try:
-                        await self._hass.async_add_executor_job(
-                            data.client.delete, f"{name}.tar"
-                        )
-                    except SMBBackupError as exc:
-                        LOGGER.warning(
-                            "%s: Could not remove %s.tar after a failed upload, "
-                            "delete it manually: %s",
-                            self.name,
-                            name,
-                            exc,
-                        )
-                    raise
+                await self._async_upload_metadata(name, backup)
+
                 LOGGER.debug(
                     "%s: Uploaded %s.tar in %.1f s",
                     self.name,
@@ -240,133 +190,9 @@ class SMBBackupAgent(BackupAgent):
         _, backup = find_backup(await self._async_known_backups(), backup_id)
         return backup
 
-    async def _async_delete_from_share(self, backup_id: str) -> None:
-        """Delete a backup from the share, wake the host if necessary."""
-        data = self._entry.runtime_data
-        with self._translate_errors():
-            await data.waker.async_ensure_ready()
-            name, _ = find_backup(await self._async_read_backups(), backup_id)
-            async with self._lock:
-                for extension in (".tar", ".json"):
-                    await self._hass.async_add_executor_job(
-                        data.client.delete, f"{name}{extension}"
-                    )
-                LOGGER.debug("%s: Deleted %s", self.name, name)
-                await data.cache.async_discard(name)
-            self._async_signal_host_reached()
+    # endregion
 
-    async def _async_delete_and_notify(self, backup: AgentBackup) -> None:
-        """Delete a backup and notify the user, list it again on failure."""
-        data = self._entry.runtime_data
-
-        title = f"SMB Backup: {self.name}"
-        pending_id = f"{DOMAIN}_{self._entry.entry_id}_delete_{backup.backup_id}"
-        try:
-            created = dt_util.parse_datetime(backup.date, raise_on_error=True)
-            date = dt_util.as_local(created)
-
-            persistent_notification.async_create(
-                self._hass,
-                await self._async_get_text(
-                    "exceptions.delete_pending.message", name=backup.name, date=date
-                ),
-                title,
-                pending_id,
-            )
-
-            try:
-                await self._async_delete_from_share(backup.backup_id)
-            except BackupNotFound:
-                pass  # someone else deleted it in the meantime
-            except BackupAgentError as exc:
-                LOGGER.warning(
-                    "%s: Could not delete %s: %s",
-                    self.name,
-                    backup.name,
-                    exc,
-                )
-
-                persistent_notification.async_create(
-                    self._hass,
-                    await self._async_get_text(
-                        "exceptions.delete_failed.message",
-                        name=backup.name,
-                        date=date,
-                        reason=await self._async_get_text(
-                            f"config.error.{exc.translation_key}"
-                        ),
-                    ),
-                    title,
-                )
-        finally:
-            data.deleting.discard(backup.backup_id)
-            persistent_notification.async_dismiss(self._hass, pending_id)
-
-    async def _async_read_backups(self) -> dict[str, AgentBackup]:
-        """Return all backups by file name without extension, never wake the host."""
-        data = self._entry.runtime_data
-
-        with self._translate_errors():
-            try:
-                async with self._lock:
-                    files = await self._hass.async_add_executor_job(
-                        data.client.read_metadata
-                    )
-            except CannotConnect as exc:
-                if data.cache.backups is None:
-                    raise
-                LOGGER.debug(
-                    "%s: Host is not reachable, keeping %d cached backups: %s",
-                    self.name,
-                    len(data.cache.backups),
-                    exc,
-                )
-                return data.cache.backups
-
-        backups: dict[str, AgentBackup] = {}
-        for name, content in files.items():
-            try:
-                backups[name] = AgentBackup.from_dict(json.loads(content))
-            except (ValueError, KeyError, TypeError) as exc:
-                LOGGER.warning(
-                    "%s: Ignoring invalid metadata file %s.json: %r",
-                    self.name,
-                    name,
-                    exc,
-                )
-        LOGGER.debug("%s: Found %d backups on the share", self.name, len(backups))
-        await data.cache.async_update(backups)
-        self._async_signal_host_reached()
-        return backups
-
-    async def _async_stream_file(self, name: str) -> AsyncGenerator[bytes]:
-        """Yield the contents of a file while a worker thread reads it."""
-        client = self._entry.runtime_data.client
-        writer = AsyncIteratorWriter(self._hass.loop)
-
-        def download() -> None:
-            """Run in the worker thread, an empty block marks the end."""
-            with suppress(Abort):
-                try:
-                    client.download(name, writer)
-                finally:
-                    writer.write(b"")
-
-        started = time.monotonic()
-        download_job = self._hass.async_add_executor_job(download)
-        try:
-            async for chunk in writer:
-                yield chunk
-            with self._translate_errors():
-                await download_job
-            LOGGER.debug(
-                "%s: Downloaded %s in %.1f s",
-                self.name,
-                name,
-                time.monotonic() - started,
-            )
-        finally:
-            writer.abort()
+    # region List
 
     async def _async_known_backups(self) -> dict[str, AgentBackup]:
         """Return the cached backups at once and refresh them in the background."""
@@ -398,14 +224,168 @@ class SMBBackupAgent(BackupAgent):
         except BackupAgentError as exc:
             LOGGER.warning("%s: Could not update the backup list: %s", self.name, exc)
 
-    async def _async_get_text(self, key: str, **placeholders: str | datetime) -> str:
-        """Return a text in the language of Home Assistant."""
+    async def _async_read_backups(self) -> dict[str, AgentBackup]:
+        """Return all backups by file name without extension, never wake the host."""
+        data = self._entry.runtime_data
 
-        texts = await async_get_translations(
-            self._hass, self._hass.config.language, key.split(".")[0], {DOMAIN}
+        with self._translate_errors():
+            try:
+                async with self._lock:
+                    files = await self._hass.async_add_executor_job(
+                        data.client.read_metadata
+                    )
+            except CannotConnect as exc:
+                if data.cache.backups is None:
+                    raise
+                LOGGER.debug(
+                    "%s: Host is not reachable, keeping %d cached backups: %s",
+                    self.name,
+                    len(data.cache.backups),
+                    exc,
+                )
+                return data.cache.backups
+
+        backups = self._parse_metadata(files)
+
+        LOGGER.debug("%s: Found %d backups on the share", self.name, len(backups))
+        await data.cache.async_update(backups)
+        self._async_signal_host_reached()
+        return backups
+
+    def _parse_metadata(self, files: dict[str, bytes]) -> dict[str, AgentBackup]:
+        """Return the backups described by the metadata files, skip invalid ones."""
+        backups = {}
+        for name, content in files.items():
+            try:
+                backups[name] = AgentBackup.from_dict(json.loads(content))
+            except (ValueError, KeyError, TypeError) as exc:
+                LOGGER.warning(
+                    "%s: Ignoring invalid metadata file %s.json: %r",
+                    self.name,
+                    name,
+                    exc,
+                )
+        return backups
+
+    # endregion
+
+    # region Download
+
+    async def _async_stream_file(self, name: str) -> AsyncGenerator[bytes]:
+        """Yield the contents of a file while a worker thread reads it."""
+
+        download = partial(self._entry.runtime_data.client.download, name)
+
+        started = time.monotonic()
+        with self._translate_errors():
+            async with aclosing(async_stream_from_thread(self._hass, download)) as file:
+                async for chunk in file:
+                    yield chunk
+
+        LOGGER.debug(
+            "%s: Downloaded %s in %.1f s",
+            self.name,
+            name,
+            time.monotonic() - started,
         )
-        text = texts[f"component.{DOMAIN}.{key}"]
-        return text.format(**placeholders)
+
+    # endregion
+
+    # region Upload
+
+    async def _async_upload_archive(
+        self, name: str, stream: AsyncIterator[bytes], on_progress: OnProgressCallback
+    ) -> None:
+        """Upload the backup itself while a worker thread reads the stream."""
+        data = self._entry.runtime_data
+        reader = AsyncIteratorReader(self._hass.loop, stream)
+        source = ProgressReader(reader, self._hass.loop, on_progress)
+        try:
+            await self._hass.async_add_executor_job(
+                data.client.upload, f"{name}.tar", source
+            )
+        finally:
+            reader.abort()
+
+    async def _async_upload_metadata(self, name: str, backup: AgentBackup) -> None:
+        """Upload the metadata, remove the archive if this fails."""
+        data = self._entry.runtime_data
+        metadata = json.dumps(backup.as_dict()).encode()
+        try:
+            await self._hass.async_add_executor_job(
+                data.client.upload, f"{name}.json", io.BytesIO(metadata)
+            )
+        except SMBBackupError:
+            try:
+                await self._hass.async_add_executor_job(
+                    data.client.delete, f"{name}.tar"
+                )
+            except SMBBackupError as exc:
+                LOGGER.warning(
+                    "%s: Could not remove %s.tar after a failed upload, "
+                    "delete it manually: %s",
+                    self.name,
+                    name,
+                    exc,
+                )
+            raise
+
+    # endregion
+
+    # region Delete
+
+    async def _async_delete_and_notify(self, backup: AgentBackup) -> None:
+        """Delete a backup and notify the user, list it again on failure."""
+        data = self._entry.runtime_data
+
+        notification = DeleteNotification(self._hass, self._entry, backup)
+
+        try:
+            await notification.async_show_pending()
+            await self._async_delete_from_share(backup.backup_id)
+        except BackupNotFound:
+            pass  # someone else deleted it in the meantime
+        except BackupAgentError as exc:
+            LOGGER.warning(
+                "%s: Could not delete %s: %s",
+                self.name,
+                backup.name,
+                exc,
+            )
+
+            await notification.async_show_failed(exc)
+        finally:
+            data.deleting.discard(backup.backup_id)
+            notification.async_dismiss_pending()
+
+    async def _async_delete_from_share(self, backup_id: str) -> None:
+        """Delete a backup from the share, wake the host if necessary."""
+        data = self._entry.runtime_data
+
+        name = await self._async_wake_and_find(backup_id)
+
+        async with self._lock:
+            for extension in (".tar", ".json"):
+                with self._translate_errors():
+                    await self._hass.async_add_executor_job(
+                        data.client.delete, f"{name}{extension}"
+                    )
+            LOGGER.debug("%s: Deleted %s", self.name, name)
+            await data.cache.async_discard(name)
+        self._async_signal_host_reached()
+
+    # endregion
+
+    # region Shared helpers
+
+    async def _async_wake_and_find(self, backup_id: str) -> str:
+        """Wake the host if necessary, return the file name of a backup."""
+        data = self._entry.runtime_data
+        with self._translate_errors():
+            await data.waker.async_ensure_ready()
+
+        name, _ = find_backup(await self._async_read_backups(), backup_id)
+        return name
 
     @callback
     def _async_signal_host_reached(self) -> None:
@@ -433,3 +413,5 @@ class SMBBackupAgent(BackupAgent):
                 translation_key=exc.translation_key,
                 translation_placeholders={"error": str(exc)},
             ) from exc
+
+    # endregion
