@@ -59,3 +59,9 @@ class BackupCache:
             await self.async_update(
                 {n: b for n, b in self.backups.items() if n != name}
             )
+
+    def exists(self, backup_id: str) -> bool:
+        """Return True if the backup is in the last known list."""
+        return self.backups is not None and any(
+            backup.backup_id == backup_id for backup in self.backups.values()
+        )

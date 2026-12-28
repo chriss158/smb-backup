@@ -199,6 +199,11 @@ class SMBBackupAgent(BackupAgent):
     ) -> None:
         """Delete a backup from the share."""
         data = self._entry.runtime_data
+        # Home Assistant asks all locations and skips those that raise BackupNotFound.
+        # Check this first, so the host is not woken up without a reason.
+        if data.cache.backups is not None and not data.cache.exists(backup_id):
+            raise BackupNotFound(f"Backup {backup_id} not found")
+
         with self._translate_errors():
             await data.waker.async_ensure_ready()
             name, _ = find_backup(await self._async_read_backups(), backup_id)

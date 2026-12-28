@@ -614,6 +614,44 @@ async def test_delete_unknown_backup(
     delete.assert_not_called()
 
 
+async def test_delete_wakes_the_host_for_a_cached_backup(
+    hass: HomeAssistant, mock_delete: MagicMock
+) -> None:
+    """The cached list does not replace waking the host."""
+    agent = await setup_agent(hass)
+    files = {"file": json.dumps(BACKUP.as_dict()).encode()}
+
+    with (
+        patch.object(SMBBackupClient, "read_metadata", return_value=files),
+        patch.object(HostWaker, "async_ensure_ready") as wake,
+    ):
+        assert await agent.async_list_backups() == [BACKUP]
+        wake.assert_not_called()
+
+        await agent.async_delete_backup(BACKUP.backup_id)
+
+    wake.assert_awaited_once()
+    assert mock_delete.call_count == 2
+
+
+async def test_delete_does_not_wake_the_host_for_other_locations(
+    hass: HomeAssistant,
+) -> None:
+    """Home Assistant asks all locations to delete a backup, even without a copy."""
+    agent = await setup_agent(hass)
+    files = {"file": json.dumps(BACKUP.as_dict()).encode()}
+    with patch.object(SMBBackupClient, "read_metadata", return_value=files):
+        assert await agent.async_list_backups() == [BACKUP]
+
+    with (
+        patch.object(HostWaker, "async_ensure_ready") as wake,
+        pytest.raises(BackupNotFound),
+    ):
+        await agent.async_delete_backup("only-in-another-location")
+
+    wake.assert_not_called()
+
+
 async def test_failed_delete_keeps_metadata(
     hass: HomeAssistant, mock_check: MagicMock
 ) -> None:
