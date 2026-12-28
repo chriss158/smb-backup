@@ -214,3 +214,27 @@ async def test_needs_wake_does_not_wait_for_a_running_wake(
 
     check.assert_not_called()
     wake.cancel()
+
+
+async def test_needs_wake_ignores_a_check_of_a_running_host(
+    mock_send: MagicMock,
+) -> None:
+    """A parallel action that only checks the host does not mean it is off."""
+    release = asyncio.Event()
+    checking = asyncio.Event()
+
+    async def check() -> None:
+        """Block the first check, let the second one succeed."""
+        if not checking.is_set():
+            checking.set()
+            await release.wait()
+
+    waker = HostWaker("NAS", check, MAC)
+    ready = asyncio.create_task(waker.async_ensure_ready())
+    await checking.wait()
+
+    assert not await waker.async_needs_wake()
+
+    release.set()
+    await ready
+    mock_send.assert_not_called()

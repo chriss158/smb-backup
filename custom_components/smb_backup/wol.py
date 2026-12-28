@@ -63,6 +63,7 @@ class HostWaker:
         self._resend_after = resend_after
         self._lock = asyncio.Lock()
         self.woken_by_us = False
+        self._waking = False
 
     async def async_ensure_ready(self) -> None:
         """Wake the host if necessary and wait until the share is available."""
@@ -85,7 +86,7 @@ class HostWaker:
         if self._mac is None:
             return False
 
-        if self._lock.locked():
+        if self._waking:
             return True
 
         try:
@@ -101,6 +102,7 @@ class HostWaker:
         """
         started = time.monotonic()
         try:
+            self._waking = True
             last_sent: float | None = None
             async with asyncio.timeout(self._timeout):
                 while True:
@@ -138,3 +140,5 @@ class HostWaker:
             raise CannotConnect(f"Not ready in time after waking it: {reason}") from exc
         except OSError as exc:
             raise CannotConnect(f"Could not send the magic packet: {exc}") from exc
+        finally:
+            self._waking = False

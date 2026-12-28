@@ -1,7 +1,7 @@
 """Integration for SMB Backup."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -35,6 +35,8 @@ class SMBBackupData:
     client: SMBBackupClient
     waker: HostWaker
     cache: BackupCache
+    # IDs of backups that are hidden until they are deleted in the background
+    deleting: set[str] = field(default_factory=set)
 
 
 type SMBBackupConfigEntry = ConfigEntry[SMBBackupData]

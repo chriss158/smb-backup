@@ -695,7 +695,6 @@ async def test_delete_continues_in_the_background(
     remaining: list[AgentBackup],
 ) -> None:
     """The backup disappears at once and only comes back if deleting it failed."""
-    cache = sleeping_agent._entry.runtime_data.cache
     awake = asyncio.Event()
 
     async def wake() -> None:
@@ -707,15 +706,82 @@ async def test_delete_continues_in_the_background(
     with patch.object(HostWaker, "async_ensure_ready", side_effect=wake):
         async with asyncio.timeout(1):
             await sleeping_agent.async_delete_backup(BACKUP.backup_id)
-        assert cache.backups == {}
+        assert await sleeping_agent.async_list_backups() == []
+        with pytest.raises(BackupNotFound):
+            await sleeping_agent.async_get_backup(BACKUP.backup_id)
+        with pytest.raises(BackupNotFound):
+            await sleeping_agent.async_delete_backup(BACKUP.backup_id)
         mock_delete.assert_not_called()
 
         awake.set()
         await hass.async_block_till_done(wait_background_tasks=True)
 
     assert mock_delete.call_count == deleted_files
+    cache = sleeping_agent._entry.runtime_data.cache
     assert list(cache.backups.values()) == remaining
     assert ("Could not delete" in caplog.text) is bool(error)
+
+
+async def test_backup_comes_back_if_the_host_is_lost_after_waking(
+    hass: HomeAssistant, sleeping_agent: BackupAgent, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A host that disappears again does not count as a successful deletion."""
+    error = CannotConnect("Lost")
+    with (
+        patch.object(HostWaker, "async_ensure_ready"),
+        patch.object(SMBBackupClient, "read_metadata", side_effect=error),
+        patch.object(SMBBackupClient, "delete", side_effect=error),
+    ):
+        await sleeping_agent.async_delete_backup(BACKUP.backup_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert "Could not delete" in caplog.text
+    assert await sleeping_agent.async_list_backups() == [BACKUP]
+
+
+async def test_backup_comes_back_after_reloading(
+    hass: HomeAssistant, sleeping_agent: BackupAgent, mock_delete: MagicMock
+) -> None:
+    """A deletion that is interrupted by a reload does not hide the backup."""
+    entry = sleeping_agent._entry
+    with patch.object(
+        HostWaker, "async_ensure_ready", side_effect=asyncio.Event().wait
+    ):
+        await sleeping_agent.async_delete_backup(BACKUP.backup_id)
+        assert await hass.config_entries.async_reload(entry.entry_id)
+
+    agent = async_get_manager(hass).backup_agents[f"{DOMAIN}.{entry.entry_id}"]
+    assert await agent.async_list_backups() == [BACKUP]
+    mock_delete.assert_not_called()
+
+
+async def test_backup_comes_back_after_an_unexpected_error(
+    sleeping_agent: BackupAgent,
+) -> None:
+    """Metadata with an invalid date does not hide the backup forever."""
+    backup = replace(BACKUP, date="invalid")
+    data = sleeping_agent._entry.runtime_data
+    await data.cache.async_update({"file": backup})
+    data.deleting.add(backup.backup_id)
+    assert await sleeping_agent.async_list_backups() == []
+
+    with pytest.raises(ValueError):
+        await sleeping_agent._async_delete_and_notify(backup)
+
+    (visible,) = await sleeping_agent.async_list_backups()
+    assert visible.backup_id == backup.backup_id
+
+
+async def test_waiting_deletions_stay_hidden_after_a_refresh(
+    hass: HomeAssistant, sleeping_agent: BackupAgent
+) -> None:
+    """Reading the share again does not show a backup that is about to be deleted."""
+    with patch.object(
+        HostWaker, "async_ensure_ready", side_effect=asyncio.Event().wait
+    ):
+        await sleeping_agent.async_delete_backup(BACKUP.backup_id)
+        await sleeping_agent._async_read_backups()
+        assert await sleeping_agent.async_list_backups() == []
 
 
 @pytest.fixture

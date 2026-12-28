@@ -205,7 +205,9 @@ class SMBBackupAgent(BackupAgent):
         data = self._entry.runtime_data
         # Home Assistant asks all locations and skips those that raise BackupNotFound.
         # Check this first, so the host is not woken up without a reason.
-        if data.cache.backups is not None and not data.cache.exists(backup_id):
+        if backup_id in data.deleting or (
+            data.cache.backups is not None and not data.cache.exists(backup_id)
+        ):
             raise BackupNotFound(f"Backup {backup_id} not found")
 
         with self._translate_errors():
@@ -213,11 +215,11 @@ class SMBBackupAgent(BackupAgent):
                 await self._async_delete_from_share(backup_id)
                 return
 
-        name, backup = find_backup(data.cache.backups, backup_id)
-        await data.cache.async_discard(name)
+        _, backup = find_backup(data.cache.backups, backup_id)
+        data.deleting.add(backup_id)
         self._entry.async_create_background_task(
             self._hass,
-            self._async_delete_and_notify(name, backup),
+            self._async_delete_and_notify(backup),
             "smb_backup delete",
         )
 
@@ -253,51 +255,51 @@ class SMBBackupAgent(BackupAgent):
                 await data.cache.async_discard(name)
             self._async_signal_host_reached()
 
-    async def _async_delete_and_notify(self, name: str, backup: AgentBackup) -> None:
+    async def _async_delete_and_notify(self, backup: AgentBackup) -> None:
         """Delete a backup and notify the user, list it again on failure."""
+        data = self._entry.runtime_data
 
         title = f"SMB Backup: {self.name}"
         pending_id = f"{DOMAIN}_{self._entry.entry_id}_delete_{backup.backup_id}"
-
-        created = dt_util.parse_datetime(backup.date, raise_on_error=True)
-        date = dt_util.as_local(created)
-
-        persistent_notification.async_create(
-            self._hass,
-            await self._async_get_text(
-                "exceptions.delete_pending.message", name=backup.name, date=date
-            ),
-            title,
-            pending_id,
-        )
-
         try:
-            await self._async_delete_from_share(backup.backup_id)
-        except BackupNotFound:
-            pass  # someone else deleted it in the meantime
-        except BackupAgentError as exc:
-            LOGGER.warning(
-                "%s: Could not delete %s: %s",
-                self.name,
-                backup.name,
-                exc,
-            )
-            data = self._entry.runtime_data
-            await data.cache.async_add(name, backup)
+            created = dt_util.parse_datetime(backup.date, raise_on_error=True)
+            date = dt_util.as_local(created)
 
             persistent_notification.async_create(
                 self._hass,
                 await self._async_get_text(
-                    "exceptions.delete_failed.message",
-                    name=backup.name,
-                    date=date,
-                    reason=await self._async_get_text(
-                        f"config.error.{exc.translation_key}"
-                    ),
+                    "exceptions.delete_pending.message", name=backup.name, date=date
                 ),
                 title,
+                pending_id,
             )
+
+            try:
+                await self._async_delete_from_share(backup.backup_id)
+            except BackupNotFound:
+                pass  # someone else deleted it in the meantime
+            except BackupAgentError as exc:
+                LOGGER.warning(
+                    "%s: Could not delete %s: %s",
+                    self.name,
+                    backup.name,
+                    exc,
+                )
+
+                persistent_notification.async_create(
+                    self._hass,
+                    await self._async_get_text(
+                        "exceptions.delete_failed.message",
+                        name=backup.name,
+                        date=date,
+                        reason=await self._async_get_text(
+                            f"config.error.{exc.translation_key}"
+                        ),
+                    ),
+                    title,
+                )
         finally:
+            data.deleting.discard(backup.backup_id)
             persistent_notification.async_dismiss(self._hass, pending_id)
 
     async def _async_read_backups(self) -> dict[str, AgentBackup]:
@@ -381,6 +383,12 @@ class SMBBackupAgent(BackupAgent):
             self._refresh_task = self._entry.async_create_background_task(
                 self._hass, self._async_refresh(), "smb_backup refresh"
             )
+
+        cached = {
+            name: backup
+            for name, backup in cached.items()
+            if backup.backup_id not in self._entry.runtime_data.deleting
+        }
         return cached
 
     async def _async_refresh(self) -> None:
