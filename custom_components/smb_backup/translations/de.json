@@ -13,6 +13,12 @@
     "cannot_connect": {
       "message": "Host nicht erreichbar: {error}"
     },
+    "delete_failed": {
+      "message": "Das Backup „{name}“ vom {date:%d.%m.%Y um %H:%M} Uhr konnte nicht gelöscht werden. {reason}"
+    },
+    "delete_pending": {
+      "message": "Der Host wurde geweckt. Das Backup „{name}“ vom {date:%d.%m.%Y um %H:%M} Uhr wird automatisch gelöscht, sobald der Host erreichbar ist."
+    },
     "invalid_auth": {
       "message": "Benutzername oder Passwort ist falsch."
     },

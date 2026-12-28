@@ -18,7 +18,18 @@ from homeassistant.components.backup import (
     BackupNotFound,
     async_get_manager,
 )
-from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
+from homeassistant.components.persistent_notification import (
+    Notification,
+    UpdateType,
+    async_register_callback,
+)
+from homeassistant.const import (
+    CONF_HOST,
+    CONF_MAC,
+    CONF_PASSWORD,
+    CONF_PORT,
+    CONF_USERNAME,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.setup import async_setup_component
@@ -650,6 +661,196 @@ async def test_delete_does_not_wake_the_host_for_other_locations(
         await agent.async_delete_backup("only-in-another-location")
 
     wake.assert_not_called()
+
+
+@pytest.fixture
+async def sleeping_agent(
+    hass: HomeAssistant, mock_check: MagicMock
+) -> AsyncGenerator[BackupAgent]:
+    """Return an agent that knows one backup and can wake its host."""
+    entry = await setup_entry(hass, {**ENTRY_DATA, CONF_MAC: "aa:bb:cc:dd:ee:ff"})
+    agent = async_get_manager(hass).backup_agents[f"{DOMAIN}.{entry.entry_id}"]
+    files = {"file": json.dumps(BACKUP.as_dict()).encode()}
+
+    with patch.object(SMBBackupClient, "read_metadata", return_value=files):
+        assert await agent.async_list_backups() == [BACKUP]
+        mock_check.side_effect = CannotConnect("Off")
+        yield agent
+
+
+@pytest.mark.parametrize(
+    ("error", "deleted_files", "remaining"),
+    [
+        (None, 2, []),
+        (CannotConnect("Not ready in time"), 0, [BACKUP]),
+    ],
+)
+async def test_delete_continues_in_the_background(
+    hass: HomeAssistant,
+    sleeping_agent: BackupAgent,
+    mock_delete: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception | None,
+    deleted_files: int,
+    remaining: list[AgentBackup],
+) -> None:
+    """The backup disappears at once and only comes back if deleting it failed."""
+    cache = sleeping_agent._entry.runtime_data.cache
+    awake = asyncio.Event()
+
+    async def wake() -> None:
+        """Wait until the test wakes the host."""
+        await awake.wait()
+        if error:
+            raise error
+
+    with patch.object(HostWaker, "async_ensure_ready", side_effect=wake):
+        async with asyncio.timeout(1):
+            await sleeping_agent.async_delete_backup(BACKUP.backup_id)
+        assert cache.backups == {}
+        mock_delete.assert_not_called()
+
+        awake.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert mock_delete.call_count == deleted_files
+    assert list(cache.backups.values()) == remaining
+    assert ("Could not delete" in caplog.text) is bool(error)
+
+
+@pytest.fixture
+def notifications(hass: HomeAssistant) -> dict[str, Notification]:
+    """Return the notifications that are shown at the moment."""
+    shown: dict[str, Notification] = {}
+
+    @callback
+    def update(change: UpdateType, changed: dict[str, Notification]) -> None:
+        """Keep track of the notifications."""
+        if change is UpdateType.REMOVED:
+            for notification_id in changed:
+                del shown[notification_id]
+        else:
+            shown.update(changed)
+
+    async_register_callback(hass, update)
+    return shown
+
+
+# The time zone of the tests is US/Pacific
+EN_BACKUP = f"The backup “{BACKUP.name}” from 2026-12-26 18:00"
+DE_BACKUP = f"Das Backup „{BACKUP.name}“ vom 26.12.2026 um 18:00 Uhr"
+EN_PENDING = f"The host was woken up. {EN_BACKUP} will be deleted automatically"
+DE_PENDING = f"Der Host wurde geweckt. {DE_BACKUP} wird automatisch gelöscht"
+
+
+@pytest.mark.parametrize(
+    ("language", "error", "during", "after"),
+    [
+        ("en", None, EN_PENDING, []),
+        ("de", None, DE_PENDING, []),
+        (
+            "en",
+            CannotConnect("Not ready in time"),
+            EN_PENDING,
+            [
+                (
+                    f"{EN_BACKUP} could not be deleted. "
+                    "Host not reachable. Make sure it is running."
+                )
+            ],
+        ),
+        (
+            "en",
+            InvalidAuth("Logon failure"),
+            EN_PENDING,
+            [f"{EN_BACKUP} could not be deleted. Wrong username or password."],
+        ),
+        (
+            "de",
+            CannotConnect("Not ready in time"),
+            DE_PENDING,
+            [
+                (
+                    f"{DE_BACKUP} konnte nicht gelöscht werden. "
+                    "Host nicht erreichbar. Prüfe, ob er läuft."
+                )
+            ],
+        ),
+    ],
+)
+async def test_delete_in_the_background_shows_a_notification(
+    hass: HomeAssistant,
+    sleeping_agent: BackupAgent,
+    mock_delete: MagicMock,
+    notifications: dict[str, Notification],
+    language: str,
+    error: Exception | None,
+    during: str,
+    after: list[str],
+) -> None:
+    """The notification disappears, unless the backup could not be deleted."""
+    hass.config.language = language
+    woken = asyncio.Event()
+    awake = asyncio.Event()
+
+    async def wake() -> None:
+        """Wait until the test wakes the host."""
+        woken.set()
+        await awake.wait()
+        if error:
+            raise error
+
+    with patch.object(HostWaker, "async_ensure_ready", side_effect=wake):
+        await sleeping_agent.async_delete_backup(BACKUP.backup_id)
+        async with asyncio.timeout(5):
+            await woken.wait()
+        (pending,) = notifications.values()
+        assert pending["title"] == "SMB Backup: Test storage"
+        assert pending["message"].startswith(during)
+
+        awake.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert [item["message"] for item in notifications.values()] == after
+
+
+async def test_each_deleted_backup_has_its_own_notification(
+    hass: HomeAssistant,
+    sleeping_agent: BackupAgent,
+    mock_delete: MagicMock,
+    notifications: dict[str, Notification],
+) -> None:
+    """Deleting a second backup does not replace the notification of the first."""
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    second = replace(BACKUP, backup_id="def456", name="Second")
+    await entry.runtime_data.cache.async_add("second", second)
+    awake = asyncio.Event()
+
+    with patch.object(HostWaker, "async_ensure_ready", side_effect=awake.wait):
+        await sleeping_agent.async_delete_backup(BACKUP.backup_id)
+        await sleeping_agent.async_delete_backup(second.backup_id)
+        await hass.async_block_till_done()
+        first_message, second_message = (
+            item["message"] for item in notifications.values()
+        )
+        assert BACKUP.name in first_message
+        assert second.name in second_message
+
+        awake.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert notifications == {}
+
+
+async def test_delete_waits_if_the_host_is_running(
+    sleeping_agent: BackupAgent, mock_check: MagicMock, mock_delete: MagicMock
+) -> None:
+    """Errors are reported to Home Assistant if the host does not need to be woken."""
+    mock_check.side_effect = None
+    mock_delete.side_effect = AccessDenied("Read-only")
+
+    with pytest.raises(BackupAgentError, match="No access"):
+        await sleeping_agent.async_delete_backup(BACKUP.backup_id)
 
 
 async def test_failed_delete_keeps_metadata(

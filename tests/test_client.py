@@ -6,10 +6,12 @@ They are skipped if it is not configured or not running.
 
 import io
 import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
+import smbclient
 from smbclient import SMBStatVolumeResult
 from smbprotocol.exceptions import (
     LogonFailure,
@@ -134,8 +136,10 @@ def test_check_writes_to_configured_folder(folder: str, path: str) -> None:
     ):
         replace(CLIENT, folder=folder).check()
 
-    probe = rf"{path}\.smb_backup_test.partial"
-    assert open_file.call_args.args == (probe, "wb")
+    probe, mode = open_file.call_args.args
+    assert probe.startswith(rf"{path}\.smb_backup_test")
+    assert probe.endswith(".partial")
+    assert mode == "wb"
     assert remove.call_args.args == (probe,)
 
 
@@ -260,6 +264,17 @@ def test_live_read_metadata(live_folder: SMBBackupClient) -> None:
         live_folder.upload(name, io.BytesIO(name.encode()))
 
     assert live_folder.read_metadata() == {"a": b"a.json"}
+
+
+def test_live_concurrent_checks(live_folder: SMBBackupClient) -> None:
+    """Checks at the same time do not disturb each other or leave files behind."""
+    with ThreadPoolExecutor(max_workers=5) as executor:
+        checks = [executor.submit(live_folder.check) for _ in range(25)]
+    for check in checks:
+        check.result()
+
+    with live_folder._connect() as options:
+        assert smbclient.listdir(live_folder._root, **options) == []
 
 
 def test_live_missing_file(live_folder: SMBBackupClient) -> None:

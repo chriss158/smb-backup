@@ -13,9 +13,11 @@ from collections.abc import (
     Generator,
 )
 from contextlib import contextmanager, suppress
+from datetime import datetime
 from functools import partial
 from typing import Any, override
 
+from homeassistant.components import persistent_notification
 from homeassistant.components.backup import (
     AgentBackup,
     BackupAgent,
@@ -26,6 +28,8 @@ from homeassistant.components.backup import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.translation import async_get_translations
+from homeassistant.util import dt as dt_util
 from homeassistant.util.async_iterator import (
     Abort,
     AsyncIteratorReader,
@@ -127,7 +131,7 @@ class SMBBackupAgent(BackupAgent):
         data = self._entry.runtime_data
         with self._translate_errors():
             await data.waker.async_ensure_ready()
-            name, _ = find_backup(await self._async_read_backups(), backup_id)
+        name, _ = find_backup(await self._async_read_backups(), backup_id)
         LOGGER.debug("%s: Downloading %s.tar", self.name, name)
         return self._async_stream_file(f"{name}.tar")
 
@@ -205,16 +209,17 @@ class SMBBackupAgent(BackupAgent):
             raise BackupNotFound(f"Backup {backup_id} not found")
 
         with self._translate_errors():
-            await data.waker.async_ensure_ready()
-            name, _ = find_backup(await self._async_read_backups(), backup_id)
-            async with self._lock:
-                for extension in (".tar", ".json"):
-                    await self._hass.async_add_executor_job(
-                        data.client.delete, f"{name}{extension}"
-                    )
-                LOGGER.debug("%s: Deleted %s", self.name, name)
-                await data.cache.async_discard(name)
-            self._async_signal_host_reached()
+            if data.cache.backups is None or not await data.waker.async_needs_wake():
+                await self._async_delete_from_share(backup_id)
+                return
+
+        name, backup = find_backup(data.cache.backups, backup_id)
+        await data.cache.async_discard(name)
+        self._entry.async_create_background_task(
+            self._hass,
+            self._async_delete_and_notify(name, backup),
+            "smb_backup delete",
+        )
 
     @override
     async def async_list_backups(self, **kwargs: Any) -> list[AgentBackup]:
@@ -232,6 +237,68 @@ class SMBBackupAgent(BackupAgent):
         """Return a backup."""
         _, backup = find_backup(await self._async_known_backups(), backup_id)
         return backup
+
+    async def _async_delete_from_share(self, backup_id: str) -> None:
+        """Delete a backup from the share, wake the host if necessary."""
+        data = self._entry.runtime_data
+        with self._translate_errors():
+            await data.waker.async_ensure_ready()
+            name, _ = find_backup(await self._async_read_backups(), backup_id)
+            async with self._lock:
+                for extension in (".tar", ".json"):
+                    await self._hass.async_add_executor_job(
+                        data.client.delete, f"{name}{extension}"
+                    )
+                LOGGER.debug("%s: Deleted %s", self.name, name)
+                await data.cache.async_discard(name)
+            self._async_signal_host_reached()
+
+    async def _async_delete_and_notify(self, name: str, backup: AgentBackup) -> None:
+        """Delete a backup and notify the user, list it again on failure."""
+
+        title = f"SMB Backup: {self.name}"
+        pending_id = f"{DOMAIN}_{self._entry.entry_id}_delete_{backup.backup_id}"
+
+        created = dt_util.parse_datetime(backup.date, raise_on_error=True)
+        date = dt_util.as_local(created)
+
+        persistent_notification.async_create(
+            self._hass,
+            await self._async_get_text(
+                "exceptions.delete_pending.message", name=backup.name, date=date
+            ),
+            title,
+            pending_id,
+        )
+
+        try:
+            await self._async_delete_from_share(backup.backup_id)
+        except BackupNotFound:
+            pass  # someone else deleted it in the meantime
+        except BackupAgentError as exc:
+            LOGGER.warning(
+                "%s: Could not delete %s: %s",
+                self.name,
+                backup.name,
+                exc,
+            )
+            data = self._entry.runtime_data
+            await data.cache.async_add(name, backup)
+
+            persistent_notification.async_create(
+                self._hass,
+                await self._async_get_text(
+                    "exceptions.delete_failed.message",
+                    name=backup.name,
+                    date=date,
+                    reason=await self._async_get_text(
+                        f"config.error.{exc.translation_key}"
+                    ),
+                ),
+                title,
+            )
+        finally:
+            persistent_notification.async_dismiss(self._hass, pending_id)
 
     async def _async_read_backups(self) -> dict[str, AgentBackup]:
         """Return all backups by file name without extension, never wake the host."""
@@ -322,6 +389,15 @@ class SMBBackupAgent(BackupAgent):
             await self._async_read_backups()
         except BackupAgentError as exc:
             LOGGER.warning("%s: Could not update the backup list: %s", self.name, exc)
+
+    async def _async_get_text(self, key: str, **placeholders: str | datetime) -> str:
+        """Return a text in the language of Home Assistant."""
+
+        texts = await async_get_translations(
+            self._hass, self._hass.config.language, key.split(".")[0], {DOMAIN}
+        )
+        text = texts[f"component.{DOMAIN}.{key}"]
+        return text.format(**placeholders)
 
     @callback
     def _async_signal_host_reached(self) -> None:

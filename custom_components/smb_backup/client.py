@@ -7,6 +7,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+from uuid import uuid4
 
 import smbclient
 from smbprotocol.exceptions import (
@@ -125,7 +126,7 @@ class SMBBackupClient:
 
     def check(self) -> None:
         """Raise an error if the folder is missing or not writable."""
-        probe = rf"{self._root}\.smb_backup_test.partial"
+        probe = rf"{self._root}\.smb_backup_test_{uuid4().hex}.partial"
         with self._connect() as options:
             with smbclient.open_file(probe, "wb", **options):
                 pass

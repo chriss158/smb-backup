@@ -13,6 +13,12 @@
     "cannot_connect": {
       "message": "Host not reachable: {error}"
     },
+    "delete_failed": {
+      "message": "The backup “{name}” from {date:%Y-%m-%d %H:%M} could not be deleted. {reason}"
+    },
+    "delete_pending": {
+      "message": "The host was woken up. The backup “{name}” from {date:%Y-%m-%d %H:%M} will be deleted automatically as soon as the host is reachable."
+    },
     "invalid_auth": {
       "message": "Wrong username or password."
     },

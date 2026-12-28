@@ -170,3 +170,47 @@ async def test_concurrent_calls_wake_only_once(mock_send: MagicMock) -> None:
 
     mock_send.assert_called_once()
     assert check.await_count == 4
+
+
+@pytest.mark.parametrize(
+    ("mac", "error", "expected"),
+    [
+        (MAC, None, False),
+        (MAC, CannotConnect("Off"), True),
+        # The host cannot be woken without a MAC address
+        (None, CannotConnect("Off"), False),
+    ],
+)
+async def test_needs_wake(
+    mock_send: MagicMock, mac: str | None, error: Exception | None, expected: bool
+) -> None:
+    """The host is only checked, not woken."""
+    waker = HostWaker("NAS", AsyncMock(side_effect=error), mac)
+
+    assert await waker.async_needs_wake() is expected
+
+    mock_send.assert_not_called()
+
+
+async def test_needs_wake_reports_other_errors(mock_send: MagicMock) -> None:
+    """Waking the host does not help against a wrong password."""
+    waker = HostWaker("NAS", AsyncMock(side_effect=InvalidAuth), MAC)
+
+    with pytest.raises(InvalidAuth):
+        await waker.async_needs_wake()
+
+
+async def test_needs_wake_does_not_wait_for_a_running_wake(
+    mock_send: MagicMock,
+) -> None:
+    """The answer is already known while the host is being woken."""
+    check = AsyncMock(side_effect=CannotConnect("Off"))
+    waker = HostWaker("NAS", check, MAC, interval=60)
+    wake = asyncio.create_task(waker.async_ensure_ready())
+    await asyncio.sleep(0.05)
+    check.reset_mock()
+
+    assert await waker.async_needs_wake()
+
+    check.assert_not_called()
+    wake.cancel()

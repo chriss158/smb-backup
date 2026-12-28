@@ -80,6 +80,20 @@ class HostWaker:
 
             await self._async_wake(self._mac, reason)
 
+    async def async_needs_wake(self) -> bool:
+        """Return whether the host is off and can be woken, without waking it."""
+        if self._mac is None:
+            return False
+
+        if self._lock.locked():
+            return True
+
+        try:
+            await self._check()
+        except CannotConnect:
+            return True
+        return False
+
     async def _async_wake(self, mac: str, reason: str) -> None:
         """Send magic packets until the check succeeds.
 
@@ -88,7 +102,6 @@ class HostWaker:
         started = time.monotonic()
         try:
             last_sent: float | None = None
-
             async with asyncio.timeout(self._timeout):
                 while True:
                     now = time.monotonic()

@@ -36,7 +36,7 @@ This integration is made for you if:
 ## Features
 
 - Wakes the host when it is needed and waits until the share is available
-- Never wakes the host just to show the list of backups, the last known list is shown instead
+- Shows your backups in Home Assistant even while the host is off, without waking it
 - Shows the free space on the share as a sensor, with a [blueprint](#the-free-space-sensor) that notifies you when the share is almost full
 - Works without Wake-on-LAN if no MAC address is entered
 - Supports several shares or folders at the same time
@@ -104,7 +104,7 @@ To test it, select **Backup now**. If the host is off, it can take a few minutes
 
 The backup system of Home Assistant creates, encrypts, and restores the backups. The schedule, the content of the backups, and how many are kept are also set there, under **Settings** > **System** > **Backups**.
 
-The integration only transfers the finished backups to and from the share, lists them, and deletes them when Home Assistant requests it.
+The integration only transfers the finished backups to and from the share, shows them in Home Assistant, and deletes them when Home Assistant requests it.
 
 ### When the host is woken up
 
@@ -112,9 +112,19 @@ The host is woken up to store, download, restore, or delete a backup. This inclu
 
 The host is not shut down afterwards. Use the power settings of the host for that.
 
-### The list of backups
+### Deleting while the host is off
 
-The last known list is shown immediately. If the host is running, it is updated in the background, so changes made directly on the share appear the next time you open the page.
+With Wake-on-LAN, the backup disappears from Home Assistant immediately. The host is woken up, and the files on the share are deleted as soon as it is reachable. A notification is shown until then.
+
+If this fails, a notification shows the reason, and the backup is visible in Home Assistant again. It also comes back if Home Assistant is restarted before the files are deleted. In both cases, delete it again.
+
+Without a MAC address, the host cannot be woken up. Home Assistant then shows an error, and the backup is not deleted.
+
+### Viewing backups while the host is off
+
+Home Assistant remembers which backups are on the share, so the **Backups** page also shows them while the host is off.
+
+If you add or delete files directly on the share, the page may still show the old state. Open it again while the host is running to see the changes.
 
 ### The free space sensor
 
@@ -122,7 +132,7 @@ Each entry has a sensor with the space that is left for the user on the share. I
 
 - when Home Assistant starts, if the host is running
 - after a backup was stored or deleted
-- when the list of backups was read from the share
+- when you open the **Backups** page, if the host is running
 
 In between, the sensor shows the last known value. To update it more often, use the action `homeassistant.update_entity` in an automation.
 
@@ -135,7 +145,7 @@ To get a notification when the share is almost full, for example on your phone, 
 Each backup consists of two files with the same name:
 
 - `.tar`: The backup itself, in the normal format of Home Assistant.
-- `.json`: Information about the backup, such as its name and date. Without this file, the backup does not appear in the list.
+- `.json`: Information about the backup, such as its name and date. Without this file, Home Assistant does not show the backup.
 
 A file ending in `.partial` is an unfinished upload. If one is left behind after the connection was lost, it can be deleted.
 
