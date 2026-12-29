@@ -72,7 +72,6 @@ async def test_running_host_is_not_woken(mock_send: MagicMock) -> None:
     await waker.async_ensure_ready()
 
     mock_send.assert_not_called()
-    assert not waker.woken_by_us
 
 
 @pytest.mark.usefixtures("mock_send")
@@ -98,7 +97,6 @@ async def test_wake_waits_until_share_is_available(mock_send: MagicMock) -> None
 
     assert check.await_count == 4
     mock_send.assert_called_once_with(MAC, "192.0.2.255")
-    assert waker.woken_by_us
 
 
 async def test_packet_is_sent_again_after_a_while(mock_send: MagicMock) -> None:
@@ -133,8 +131,6 @@ async def test_timeout() -> None:
 
     with pytest.raises(CannotConnect, match=r"in time .*: No share"):
         await waker.async_ensure_ready()
-
-    assert not waker.woken_by_us
 
 
 @pytest.mark.usefixtures("mock_send")

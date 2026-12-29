@@ -154,7 +154,7 @@ class SMBBackupAgent(BackupAgent):
         data = self._entry.runtime_data
         # Home Assistant asks all locations and skips those that raise BackupNotFound.
         # Check this first, so the host is not woken up without a reason.
-        if backup_id in data.deleting or (
+        if backup_id in data.pending_deletions or (
             data.cache.backups is not None and not data.cache.exists(backup_id)
         ):
             raise BackupNotFound(f"Backup {backup_id} not found")
@@ -166,7 +166,7 @@ class SMBBackupAgent(BackupAgent):
 
         name, backup = find_backup(data.cache.backups, backup_id)
         LOGGER.debug("%s: Host is off, deleting %s in the background", self.name, name)
-        data.deleting.add(backup_id)
+        data.pending_deletions.add(backup_id)
         self._entry.async_create_background_task(
             self._hass,
             self._async_delete_and_notify(backup),
@@ -203,7 +203,7 @@ class SMBBackupAgent(BackupAgent):
         visible = {
             name: backup
             for name, backup in cached.items()
-            if backup.backup_id not in self._entry.runtime_data.deleting
+            if backup.backup_id not in self._entry.runtime_data.pending_deletions
         }
         if self._refresh_task is None or self._refresh_task.done():
             LOGGER.debug(
@@ -355,7 +355,7 @@ class SMBBackupAgent(BackupAgent):
 
             await notification.async_show_failed(exc)
         finally:
-            data.deleting.discard(backup.backup_id)
+            data.pending_deletions.discard(backup.backup_id)
             notification.async_dismiss_pending()
 
     async def _async_delete_from_share(self, backup_id: str) -> None:

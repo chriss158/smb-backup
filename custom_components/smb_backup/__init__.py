@@ -36,7 +36,7 @@ class SMBBackupData:
     waker: HostWaker
     cache: BackupCache
     # IDs of backups that are hidden until they are deleted in the background
-    deleting: set[str] = field(default_factory=set)
+    pending_deletions: set[str] = field(default_factory=set)
 
 
 type SMBBackupConfigEntry = ConfigEntry[SMBBackupData]

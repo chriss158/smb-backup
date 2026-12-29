@@ -62,7 +62,6 @@ class HostWaker:
         self._interval = interval
         self._resend_after = resend_after
         self._lock = asyncio.Lock()
-        self.woken_by_us = False
         self._waking = False
 
     async def async_ensure_ready(self) -> None:
@@ -129,7 +128,6 @@ class HostWaker:
                             reason,
                         )
                         continue
-                    self.woken_by_us = True
                     LOGGER.info(
                         "%s: Host is ready after %.0f s",
                         self._name,
