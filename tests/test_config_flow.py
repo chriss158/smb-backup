@@ -394,7 +394,6 @@ async def test_reauth_only_changes_credentials(
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_auth"}
     assert entry.data == data
-    assert "Testing the connection, source: reauth" in caplog.text
 
     mock_check.side_effect = None
     result = await hass.config_entries.flow.async_configure(

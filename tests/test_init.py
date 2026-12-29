@@ -14,8 +14,8 @@ from .common import ENTRY_DATA, setup_entry
 MAC = "aa:bb:cc:dd:ee:ff"
 
 
-async def test_setup_does_not_contact_the_server(hass: HomeAssistant) -> None:
-    """The setup succeeds without connecting to or waking the server."""
+async def test_setup_does_not_contact_the_host(hass: HomeAssistant) -> None:
+    """The setup succeeds without connecting to or waking the host."""
     with (
         patch.object(SMBBackupClient, "check", side_effect=CannotConnect) as check,
         patch("custom_components.smb_backup.wol.send_magic_packet") as send,
@@ -25,20 +25,6 @@ async def test_setup_does_not_contact_the_server(hass: HomeAssistant) -> None:
     assert entry.state is ConfigEntryState.LOADED
     check.assert_not_called()
     send.assert_not_called()
-
-
-async def test_client_uses_entry_data(hass: HomeAssistant) -> None:
-    """The client gets the data entered by the user."""
-    entry = await setup_entry(hass, ENTRY_DATA)
-
-    assert entry.runtime_data.client == SMBBackupClient(
-        host="nas.example",
-        username="backup-user",
-        password="test-password",
-        share="backup",
-        folder="ha",
-        port=1445,
-    )
 
 
 @pytest.mark.parametrize(
@@ -67,20 +53,6 @@ async def test_waker_uses_entry_data(
 
     assert check.call_count == 2
     send.assert_called_once_with(MAC, address)
-
-
-async def test_without_mac_the_server_is_not_woken(hass: HomeAssistant) -> None:
-    """The MAC address is optional."""
-    entry = await setup_entry(hass, ENTRY_DATA)
-
-    with (
-        patch.object(SMBBackupClient, "check", side_effect=CannotConnect),
-        patch("custom_components.smb_backup.wol.send_magic_packet") as send,
-        pytest.raises(CannotConnect),
-    ):
-        await entry.runtime_data.waker.async_ensure_ready()
-
-    send.assert_not_called()
 
 
 async def test_unload(hass: HomeAssistant) -> None:

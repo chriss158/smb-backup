@@ -1,16 +1,24 @@
 """Shared fixtures for the tests."""
 
+import json
 import os
 import socket
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from dataclasses import replace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
 import smbclient
+from homeassistant.components.backup import BackupAgent, async_get_manager
+from homeassistant.const import CONF_MAC
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 
-from custom_components.smb_backup.client import SMBBackupClient
+from custom_components.smb_backup.client import CannotConnect, SMBBackupClient
+from custom_components.smb_backup.const import DOMAIN
+
+from .common import BACKUP, ENTRY_DATA, setup_entry
 
 
 @pytest.fixture(autouse=True)
@@ -23,6 +31,42 @@ def mock_free_space(request: pytest.FixtureRequest) -> Generator[MagicMock | Non
         SMBBackupClient, "free_space", return_value=20 * 1024**3
     ) as free_space:
         yield free_space
+
+
+@pytest.fixture
+async def setup_backup(hass: HomeAssistant) -> None:
+    """Set up the backup integration of Home Assistant."""
+    assert await async_setup_component(hass, "backup", {})
+    await hass.async_block_till_done()
+
+
+@pytest.fixture
+def mock_check() -> Generator[MagicMock]:
+    """Replace the connection check, by default the host is ready."""
+    with patch.object(SMBBackupClient, "check") as check:
+        yield check
+
+
+@pytest.fixture
+def mock_delete() -> Generator[MagicMock]:
+    """Replace the deletion of files."""
+    with patch.object(SMBBackupClient, "delete") as delete:
+        yield delete
+
+
+@pytest.fixture
+async def sleeping_agent(
+    hass: HomeAssistant, setup_backup: None, mock_check: MagicMock
+) -> AsyncGenerator[BackupAgent]:
+    """Return an agent that knows one backup and can wake its host."""
+    entry = await setup_entry(hass, {**ENTRY_DATA, CONF_MAC: "aa:bb:cc:dd:ee:ff"})
+    agent = async_get_manager(hass).backup_agents[f"{DOMAIN}.{entry.entry_id}"]
+    files = {"file": json.dumps(BACKUP.as_dict()).encode()}
+
+    with patch.object(SMBBackupClient, "read_metadata", return_value=files):
+        assert await agent.async_list_backups() == [BACKUP]
+        mock_check.side_effect = CannotConnect("Off")
+        yield agent
 
 
 @pytest.fixture

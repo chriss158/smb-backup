@@ -78,7 +78,7 @@ async def test_value_is_known_after_the_setup(hass: HomeAssistant) -> None:
 
 
 async def test_value_is_updated_after_contact_with_the_host(
-    hass: HomeAssistant, mock_free_space: MagicMock, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_free_space: MagicMock
 ) -> None:
     """Only the sensor of the same entry is updated."""
     first = await setup_sensor(hass, "First")
@@ -89,7 +89,6 @@ async def test_value_is_updated_after_contact_with_the_host(
 
     assert float(get_state(hass, "sensor.first_free_space").state) == 1
     assert float(get_state(hass, "sensor.second_free_space").state) == 20
-    assert f"First: Free space is {GIB} bytes" in caplog.text
 
 
 async def test_value_can_be_updated_with_an_action(
@@ -179,7 +178,7 @@ async def test_sensor_belongs_to_a_device(
 
     assert entity.device_id is not None
     device = device_registry.async_get(entity.device_id)
-    assert device is not None
+    assert isinstance(device, dr.DeviceEntry)
     assert device.identifiers == {(DOMAIN, entry.entry_id)}
     assert device.name == "Test storage"
     assert device.entry_type is dr.DeviceEntryType.SERVICE

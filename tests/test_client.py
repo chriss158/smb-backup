@@ -12,7 +12,6 @@ from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
 import pytest
-import smbclient
 from smbclient import SMBStatVolumeResult
 from smbprotocol.connection import Connection
 from smbprotocol.exceptions import (
@@ -170,10 +169,47 @@ def test_check_writes_to_configured_folder(folder: str, path: str) -> None:
 
 
 @pytest.mark.usefixtures("mock_register")
-def test_read_metadata_ignores_partial_uploads() -> None:
-    """Metadata does not count if the archive next to it is incomplete."""
-    with patch("smbclient.listdir", return_value=["a.json", "a.tar.partial"]):
-        assert CLIENT.read_metadata() == {}
+def test_upload_gets_its_final_name_last() -> None:
+    """The file is written under a temporary name until it is complete."""
+    with (
+        patch("smbclient.open_file") as open_file,
+        patch("smbclient.replace") as rename,
+    ):
+        CLIENT.upload("a.tar", io.BytesIO(b"data"))
+
+    path = r"\\nas.example\backup\a.tar"
+    assert open_file.call_args.args == (f"{path}.partial", "wb")
+    file = open_file.return_value.__enter__.return_value
+    file.write.assert_called_once_with(b"data")
+    assert rename.call_args.args == (f"{path}.partial", path)
+
+
+@pytest.mark.usefixtures("mock_register")
+def test_download_copies_the_file() -> None:
+    """The contents of the file end up in the target."""
+    target = io.BytesIO()
+
+    with patch("smbclient.open_file", return_value=io.BytesIO(b"data")) as open_file:
+        CLIENT.download("a.tar", target)
+
+    assert open_file.call_args.args == (r"\\nas.example\backup\a.tar", "rb")
+    assert target.getvalue() == b"data"
+
+
+@pytest.mark.usefixtures("mock_register")
+def test_read_metadata_needs_the_archive() -> None:
+    """Only metadata with a complete archive next to it is returned."""
+    names = [
+        *("a.tar", "a.json"),
+        *("partial.tar.partial", "partial.json"),
+        "only_archive.tar",
+        "only_metadata.json",
+    ]
+    with (
+        patch("smbclient.listdir", return_value=names),
+        patch("smbclient.open_file", return_value=io.BytesIO(b"{}")),
+    ):
+        assert CLIENT.read_metadata() == {"a": b"{}"}
 
 
 @pytest.mark.usefixtures("mock_register")
@@ -197,13 +233,6 @@ def test_live_free_space(live_folder: SMBBackupClient) -> None:
 def test_password_is_not_in_repr() -> None:
     """The password must not end up in logs."""
     assert "test-password" not in repr(CLIENT)
-
-
-def test_live_check(live_folder: SMBBackupClient) -> None:
-    """The check succeeds with valid settings and leaves no file behind."""
-    live_folder.check()
-
-    assert read_files(live_folder) == {}
 
 
 def test_live_wrong_password(live_client: SMBBackupClient) -> None:
@@ -292,8 +321,7 @@ def test_live_concurrent_checks(live_folder: SMBBackupClient) -> None:
     for check in checks:
         check.result()
 
-    with live_folder._connect() as options:
-        assert smbclient.listdir(live_folder._root, **options) == []
+    assert read_files(live_folder) == {}
 
 
 def test_live_missing_file(live_folder: SMBBackupClient) -> None:
