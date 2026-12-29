@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Please check [Troubleshooting](https://github.com/chriss158/smb-backup#troubleshooting) first.
+      value: Please check [Troubleshooting](https://github.com/chriss158/smb-backup/blob/main/docs/troubleshooting.md) first.
 
   - type: textarea
     id: problem
@@ -65,7 +65,7 @@ body:
     attributes:
       label: Log
       description: |
-        Enable debug logging as described in [Reporting a problem](https://github.com/chriss158/smb-backup#reporting-a-problem), repeat the action, and paste the lines that contain `smb_backup`.
+        Enable debug logging as described in [Reporting a problem](https://github.com/chriss158/smb-backup/blob/main/docs/troubleshooting.md#reporting-a-problem), repeat the action, and paste the lines that contain `smb_backup`.
 
         **The log can contain hostnames, IP addresses, and names of backups. Remove everything you do not want to publish.**
       render: text
