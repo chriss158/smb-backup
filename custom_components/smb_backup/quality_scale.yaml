@@ -64,13 +64,13 @@ rules:
   devices: done
   diagnostics: done
   discovery-update-info:
-    status: todo
-    comment: Requires discovery.
+    status: exempt
+    comment: No discovery.
   discovery:
-    status: todo
+    status: exempt
     comment: |
-      Many hosts announce SMB with mDNS. This could fill in the host, but not the
-      share or the credentials.
+      Many computers announce SMB shares, so most discovered hosts would not be
+      meant for backups. The share and the credentials would still be missing.
   docs-data-update: done
   docs-examples: done
   docs-known-limitations: done
