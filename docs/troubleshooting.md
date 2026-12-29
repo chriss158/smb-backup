@@ -13,7 +13,7 @@
 
 ## A backup fails
 
-The reason is shown under **Settings** > **System** > **Logs**:
+The reason is shown under [**Settings** > **System** > **Logs**](https://my.home-assistant.io/redirect/logs/):
 
 | Message | What to check |
 | --- | --- |
@@ -24,7 +24,7 @@ The reason is shown under **Settings** > **System** > **Logs**:
 
 ## Reporting a problem
 
-1. Go to **Settings** > **Devices & services** > **SMB Backup** and select **Enable debug logging**.
+1. Go to [**Settings** > **Devices & services** > **SMB Backup**](https://my.home-assistant.io/redirect/integration/?domain=smb_backup) and select **Enable debug logging**.
 2. Repeat the action that fails, then disable debug logging again to download the log.
 3. Select **Download diagnostics** in the menu of the entry.
 4. Open an [issue](https://github.com/chriss158/smb-backup/issues) and attach both files.

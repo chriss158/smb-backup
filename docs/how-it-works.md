@@ -1,6 +1,6 @@
 # How it works
 
-Home Assistant creates, encrypts, and restores the backups. The schedule, the content, and how many backups are kept are also set there, under **Settings** > **System** > **Backups**.
+Home Assistant creates, encrypts, and restores the backups. The schedule, the content, and how many backups are kept are also set there, under [**Settings** > **System** > **Backups**](https://my.home-assistant.io/redirect/backup/).
 
 SMB Backup only transfers the finished backups to and from the share, shows them in Home Assistant, and deletes them when Home Assistant requests it.
 
@@ -41,11 +41,7 @@ Each entry has a sensor with the space that is left for the user on the share. I
 
 In between, the sensor shows the last known value. To update it more often, use the action `homeassistant.update_entity` in an automation.
 
-### Notification when the share is almost full
-
-Import this [blueprint](../blueprints/low_free_space.yaml) and create an automation from it. It can send the notification to your phone, for example.
-
-[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fchriss158%2Fsmb-backup%2Fblob%2Fmain%2Fblueprints%2Flow_free_space.yaml)
+To get a notification when the share is almost full, use the [blueprint](https://github.com/chriss158/smb-backup#3-get-notified-when-the-share-is-almost-full-optional).
 
 ## Files on the share
 

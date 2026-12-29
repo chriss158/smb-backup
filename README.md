@@ -54,7 +54,9 @@ To install it manually, copy the folder `custom_components/smb_backup` to the fo
 
 ### 1. Add the share
 
-Turn on the host, because the connection is tested. Then go to **Settings** > **Devices & services**, select **Add integration**, and search for **SMB Backup**.
+Turn on the host, because the connection is tested. Then use this button, or go to **Settings** > **Devices & services**, select **Add integration**, and search for **SMB Backup**.
+
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=smb_backup)
 
 <img src="images/setup.png" alt="Setup dialog with example values and the Wake-on-LAN section expanded" width="400">
 
@@ -74,10 +76,18 @@ If several Home Assistant instances use the same share, give each of them its ow
 
 **Automatic backups do not use the share yet.** Go to **Settings** > **System** > **Backups**, select **Configure backup settings**, and turn on **SMB Backup** under **Locations**. If automatic backups have never been set up, select **Set up backups** instead.
 
+[![Open your Home Assistant instance and show an overview of your backups.](https://my.home-assistant.io/badges/backup.svg)](https://my.home-assistant.io/redirect/backup/)
+
 To test it, select **Backup now**. If the host is off, it can take a few minutes until the upload starts.
 
 > [!IMPORTANT]
 > This integration is new. Keep a second backup location turned on.
+
+### 3. Get notified when the share is almost full (optional)
+
+Import this [blueprint](https://github.com/chriss158/smb-backup/blob/main/blueprints/low_free_space.yaml) and create an automation from it. It can send the notification to your phone, for example.
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fchriss158%2Fsmb-backup%2Fblob%2Fmain%2Fblueprints%2Flow_free_space.yaml)
 
 ## Good to know
 
@@ -96,11 +106,11 @@ Encrypted backups also require the encryption key. Keep the [backup emergency ki
 
 ## Troubleshooting
 
-If a backup fails, the reason is shown under **Settings** > **System** > **Logs**. [Troubleshooting](https://github.com/chriss158/smb-backup/blob/main/docs/troubleshooting.md) helps with common problems and describes how to report a new one.
+If a backup fails, the reason is shown under [**Settings** > **System** > **Logs**](https://my.home-assistant.io/redirect/logs/). [Troubleshooting](https://github.com/chriss158/smb-backup/blob/main/docs/troubleshooting.md) helps with common problems and describes how to report a new one.
 
 ## Removal
 
-1. Go to **Settings** > **Devices & services** > **SMB Backup** and delete the entry.
+1. Go to [**Settings** > **Devices & services** > **SMB Backup**](https://my.home-assistant.io/redirect/integration/?domain=smb_backup) and delete the entry.
 2. Open **SMB Backup** in the Marketplace and select **Uninstall** in the menu. If you installed it manually, delete the folder `custom_components/smb_backup`.
 3. Restart Home Assistant.
 
