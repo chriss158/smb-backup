@@ -107,7 +107,6 @@ class SMBBackupAgent(BackupAgent):
     ) -> AsyncIterator[bytes]:
         """Download a backup file from SMB."""
         name = await self._async_wake_and_find(backup_id)
-        LOGGER.debug("%s: Downloading %s.tar", self.name, name)
         return self._async_stream_file(f"{name}.tar")
 
     @override
@@ -165,7 +164,8 @@ class SMBBackupAgent(BackupAgent):
                 await self._async_delete_from_share(backup_id)
                 return
 
-        _, backup = find_backup(data.cache.backups, backup_id)
+        name, backup = find_backup(data.cache.backups, backup_id)
+        LOGGER.debug("%s: Host is off, deleting %s in the background", self.name, name)
         data.deleting.add(backup_id)
         self._entry.async_create_background_task(
             self._hass,
@@ -200,22 +200,22 @@ class SMBBackupAgent(BackupAgent):
         if cached is None:
             return await self._async_read_backups()
 
+        visible = {
+            name: backup
+            for name, backup in cached.items()
+            if backup.backup_id not in self._entry.runtime_data.deleting
+        }
         if self._refresh_task is None or self._refresh_task.done():
             LOGGER.debug(
                 "%s: Showing %d cached backups, refreshing in the background",
                 self.name,
-                len(cached),
+                len(visible),
             )
             self._refresh_task = self._entry.async_create_background_task(
                 self._hass, self._async_refresh(), "smb_backup refresh"
             )
 
-        cached = {
-            name: backup
-            for name, backup in cached.items()
-            if backup.backup_id not in self._entry.runtime_data.deleting
-        }
-        return cached
+        return visible
 
     async def _async_refresh(self) -> None:
         """Update the cache, problems are only logged."""
@@ -275,7 +275,7 @@ class SMBBackupAgent(BackupAgent):
         """Yield the contents of a file while a worker thread reads it."""
 
         download = partial(self._entry.runtime_data.client.download, name)
-
+        LOGGER.debug("%s: Downloading %s", self.name, name)
         started = time.monotonic()
         with self._translate_errors():
             async with aclosing(async_stream_from_thread(self._hass, download)) as file:
@@ -344,7 +344,7 @@ class SMBBackupAgent(BackupAgent):
             await notification.async_show_pending()
             await self._async_delete_from_share(backup.backup_id)
         except BackupNotFound:
-            pass  # someone else deleted it in the meantime
+            LOGGER.debug("%s: %s was already deleted", self.name, backup.name)
         except BackupAgentError as exc:
             LOGGER.warning(
                 "%s: Could not delete %s: %s",
@@ -365,6 +365,7 @@ class SMBBackupAgent(BackupAgent):
         name = await self._async_wake_and_find(backup_id)
 
         async with self._lock:
+            LOGGER.debug("%s: Deleting %s", self.name, name)
             for extension in (".tar", ".json"):
                 with self._translate_errors():
                     await self._hass.async_add_executor_job(

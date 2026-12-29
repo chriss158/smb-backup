@@ -91,3 +91,9 @@ class FreeSpaceSensor(RestoreSensor):
             LOGGER.debug(
                 "%s: Could not read the free space: %s", self._entry.title, exc
             )
+        else:
+            LOGGER.debug(
+                "%s: Free space is %s bytes",
+                self._entry.title,
+                self._attr_native_value,
+            )

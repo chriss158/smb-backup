@@ -371,7 +371,7 @@ async def test_reconfigure_forgets_backups_of_other_folder(
 
 
 async def test_reauth_only_changes_credentials(
-    hass: HomeAssistant, mock_check: MagicMock
+    hass: HomeAssistant, mock_check: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """New credentials are checked first, all other settings are kept."""
     data = {**ENTRY_DATA, CONF_MAC: "aa:bb:cc:dd:ee:ff"}
@@ -394,6 +394,7 @@ async def test_reauth_only_changes_credentials(
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_auth"}
     assert entry.data == data
+    assert "Testing the connection, source: reauth" in caplog.text
 
     mock_check.side_effect = None
     result = await hass.config_entries.flow.async_configure(
@@ -404,6 +405,7 @@ async def test_reauth_only_changes_credentials(
     assert result["reason"] == "reauth_successful"
     assert entry.data == {**data, **credentials}
     assert entry.runtime_data.client.password == "new-password"
+    assert "new-password" not in caplog.text
 
 
 @pytest.mark.parametrize(

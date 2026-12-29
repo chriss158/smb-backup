@@ -706,7 +706,9 @@ async def test_delete_continues_in_the_background(
     with patch.object(HostWaker, "async_ensure_ready", side_effect=wake):
         async with asyncio.timeout(1):
             await sleeping_agent.async_delete_backup(BACKUP.backup_id)
+        assert "Host is off, deleting file in the background" in caplog.text
         assert await sleeping_agent.async_list_backups() == []
+        assert "Showing 0 cached backups" in caplog.text
         with pytest.raises(BackupNotFound):
             await sleeping_agent.async_get_backup(BACKUP.backup_id)
         with pytest.raises(BackupNotFound):
@@ -720,6 +722,27 @@ async def test_delete_continues_in_the_background(
     cache = sleeping_agent._entry.runtime_data.cache
     assert list(cache.backups.values()) == remaining
     assert ("Could not delete" in caplog.text) is bool(error)
+    assert (": Deleting file" in caplog.text) is not bool(error)
+    assert (": Deleted file" in caplog.text) is not bool(error)
+
+
+async def test_backup_that_is_already_deleted_is_not_a_failure(
+    hass: HomeAssistant,
+    sleeping_agent: BackupAgent,
+    mock_delete: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Someone else may delete the files while the host is woken."""
+    with (
+        patch.object(HostWaker, "async_ensure_ready"),
+        patch.object(SMBBackupClient, "read_metadata", return_value={}),
+    ):
+        await sleeping_agent.async_delete_backup(BACKUP.backup_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert f"{BACKUP.name} was already deleted" in caplog.text
+    assert "Could not delete" not in caplog.text
+    mock_delete.assert_not_called()
 
 
 async def test_backup_comes_back_if_the_host_is_lost_after_waking(

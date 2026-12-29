@@ -173,7 +173,6 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
 
         Aborts the flow if another entry already uses the same folder.
         """
-        LOGGER.debug("Validating input, source: %s", self.source)
 
         # The entry that is being reconfigured is ignored by this check
         self._async_abort_entries_match(
@@ -199,6 +198,7 @@ class SMBFlowHandler(ConfigFlow, domain=DOMAIN):
 
     async def _async_test_connection(self, data: Mapping[str, Any]) -> dict[str, str]:
         """Check that the folder is writable and return errors."""
+        LOGGER.debug("Testing the connection, source: %s", self.source)
         client = create_client(data)
         try:
             await self.hass.async_add_executor_job(client.check)
