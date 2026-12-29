@@ -134,7 +134,7 @@ async def test_create_entry_with_all_fields(hass: HomeAssistant) -> None:
     )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == r"\\nas.example\backup\ha"
+    assert result["title"] == "nas.example/backup/ha"
     assert result["data"] == {
         **USER_INPUT,
         CONF_PORT: 1445,
@@ -149,7 +149,7 @@ async def test_create_entry_without_optional_fields(hass: HomeAssistant) -> None
     result = await submit_form(hass, USER_INPUT)
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == r"\\nas.example\backup"
+    assert result["title"] == "nas.example/backup"
     assert result["data"] == {
         **USER_INPUT,
         CONF_PORT: 445,
@@ -286,7 +286,7 @@ async def test_reconfigure_form_shows_current_values(hass: HomeAssistant) -> Non
 @pytest.mark.parametrize(
     ("title", "new_title"),
     [
-        (r"\\nas.example\backup\ha", r"\\new.example\backup\ha"),
+        ("nas.example/backup/ha", "new.example/backup/ha"),
         ("My storage", "My storage"),
     ],
 )

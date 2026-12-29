@@ -100,11 +100,6 @@ class Writable(Protocol):
 # endregion
 
 
-def build_path(host: str, share: str, folder: str) -> str:
-    r"""Return the path as \\host\share or \\host\share\folder."""
-    return rf"\\{host}\{share}" + (rf"\{folder}" if folder else "")
-
-
 @dataclass(frozen=True)
 class SMBBackupClient:
     """Access to one folder on an SMB share."""
@@ -121,7 +116,9 @@ class SMBBackupClient:
     @property
     def _root(self) -> str:
         r"""Return the path as \\host\share or \\host\share\folder."""
-        return build_path(self.host, self.share, self.folder)
+        return rf"\\{self.host}\{self.share}" + (
+            rf"\{self.folder}" if self.folder else ""
+        )
 
     @contextmanager
     def _connect(self, timeout: int = 10) -> Generator[dict[str, Any]]:

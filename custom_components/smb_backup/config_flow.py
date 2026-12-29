@@ -20,7 +20,6 @@ from . import create_client
 from .cache import BackupCache
 from .client import (
     SMBBackupError,
-    build_path,
 )
 from .const import (
     CONF_FOLDER,
@@ -38,8 +37,11 @@ from .schemas import (
 
 
 def generate_title(data: Mapping[str, Any]) -> str:
-    r"""Return the path \\host\share\folder, used as the default title."""
-    return build_path(data[CONF_HOST], data[CONF_SHARE], data.get(CONF_FOLDER, ""))
+    """Return the path as host/share or host/share/folder."""
+    host = data[CONF_HOST]
+    share = data[CONF_SHARE]
+    folder = data.get(CONF_FOLDER, "")
+    return f"{host}/{share}" + (f"/{folder}" if folder else "")
 
 
 def normalize_mac(mac: str) -> str:
