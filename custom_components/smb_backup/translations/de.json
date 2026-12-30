@@ -26,22 +26,22 @@
       "message": "Unerwarteter Fehler: {error}"
     },
     "wake_failed_delete": {
-      "message": "Das Backup wurde nicht gelöscht, weil der Host nicht geweckt werden konnte. {reason}"
+      "message": "Fehler beim Löschen des Backups: {reason}"
     },
     "wake_failed_download": {
-      "message": "Das Backup wurde nicht heruntergeladen, weil der Host nicht geweckt werden konnte. {reason}"
+      "message": "Fehler beim Herunterladen des Backups: {reason}"
     },
     "wake_failed_upload": {
-      "message": "Das Backup wurde nicht hochgeladen, weil der Host nicht geweckt werden konnte. {reason}"
+      "message": "Fehler beim Hochladen des Backups: {reason}"
     },
     "wake_pending_delete": {
-      "message": "Der Host wurde geweckt, um ein Backup zu löschen. Das kann ein paar Minuten dauern."
+      "message": "Der Host wurde geweckt. Bitte warten, bis er bereit ist. Danach wird das Backup gelöscht. Das kann ein paar Minuten dauern."
     },
     "wake_pending_download": {
-      "message": "Der Host wurde geweckt, um ein Backup herunterzuladen. Das kann ein paar Minuten dauern."
+      "message": "Der Host wurde geweckt. Bitte warten, bis er bereit ist. Danach wird das Backup heruntergeladen. Das kann ein paar Minuten dauern."
     },
     "wake_pending_upload": {
-      "message": "Der Host wurde geweckt, um ein Backup hochzuladen. Das kann ein paar Minuten dauern."
+      "message": "Der Host wurde geweckt. Bitte warten, bis er bereit ist. Danach wird das Backup hochgeladen. Das kann ein paar Minuten dauern."
     }
   },
   "config": {
