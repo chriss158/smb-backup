@@ -144,6 +144,9 @@ class SMBBackupAgent(BackupAgent):
                     time.monotonic() - started,
                 )
                 await data.cache.async_add(name, backup)
+
+            if data.cache.backups is None:
+                await self._async_refresh()
             self._async_signal_host_reached()
 
     @override

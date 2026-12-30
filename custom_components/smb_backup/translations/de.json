@@ -3,6 +3,9 @@
     "sensor": {
       "free_space": {
         "name": "Freier Speicherplatz"
+      },
+      "latest_backup": {
+        "name": "Neuestes Backup"
       }
     }
   },

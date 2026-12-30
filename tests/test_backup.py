@@ -95,8 +95,11 @@ async def setup_agent(
 
 @pytest.fixture
 def mock_upload() -> Generator[MagicMock]:
-    """Replace the upload of the client."""
-    with patch.object(SMBBackupClient, "upload") as upload:
+    """Replace the upload of the client, the share looks empty afterwards."""
+    with (
+        patch.object(SMBBackupClient, "read_metadata", return_value={}),
+        patch.object(SMBBackupClient, "upload") as upload,
+    ):
         yield upload
 
 
@@ -470,12 +473,41 @@ async def test_live_cache_follows_upload_and_delete(
         assert await agent.async_list_backups() == []
 
 
+@pytest.mark.usefixtures("mock_check", "mock_upload")
+async def test_first_upload_makes_the_list_known(hass: HomeAssistant) -> None:
+    """The list is read after the upload if nobody has opened it before."""
+    agent = await setup_agent(hass)
+    files = {"file": json.dumps(BACKUP.as_dict()).encode()}
+
+    with patch.object(SMBBackupClient, "read_metadata", return_value=files) as read:
+        await upload(agent, b"data")
+
+        read.side_effect = CannotConnect("Off")
+        assert await agent.async_list_backups() == [BACKUP]
+
+
+@pytest.mark.usefixtures("mock_check", "mock_upload")
+async def test_upload_succeeds_even_if_the_list_cannot_be_read(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The backup is already on the share, so the problem is only logged."""
+    agent = await setup_agent(hass)
+
+    with patch.object(
+        SMBBackupClient, "read_metadata", side_effect=CannotConnect("Lost")
+    ):
+        await upload(agent, b"data")
+
+    assert len(get_warnings(caplog)) == 1
+
+
 @pytest.mark.usefixtures("mock_check")
 async def test_upload_signals_that_the_host_was_reached(
     hass: HomeAssistant, mock_upload: MagicMock
 ) -> None:
     """The signal is sent once both files are on the share."""
     agent = await setup_agent(hass)
+    await agent.async_list_backups()
     signals = record_signals(hass, agent, mock_upload)
 
     await upload(agent, b"data")

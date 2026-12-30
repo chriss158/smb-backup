@@ -26,6 +26,7 @@ This custom integration adds an SMB (Samba) share as a backup location, and wake
 - Wakes the host to store, download, restore, or delete a backup
 - Shows your backups even while the host is off, without waking it
 - Shows the free space on the share and can notify you when it is almost full
+- Shows the date of the latest backup on the share
 - Works without Wake-on-LAN and with several shares or folders
 
 > [!TIP]
@@ -97,7 +98,7 @@ Import this [blueprint](https://github.com/chriss158/smb-backup/blob/main/bluepr
 - **The schedule, encryption, and number of backups** are set in Home Assistant, not in this integration.
 - **SMB 1** and shares without a username and password are not supported.
 
-[How it works](https://github.com/chriss158/smb-backup/blob/main/docs/how-it-works.md) explains the details, including the free space sensor and the files on the share.
+[How it works](https://github.com/chriss158/smb-backup/blob/main/docs/how-it-works.md) explains the details, including the sensors and the files on the share.
 
 ## Restoring without this integration
 

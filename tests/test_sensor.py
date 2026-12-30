@@ -1,8 +1,10 @@
-"""Tests for the sensor that shows the free space."""
+"""Tests for the sensors that show the free space and the latest backup."""
 
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
+from homeassistant.components.backup import async_get_manager
 from homeassistant.components.homeassistant import SERVICE_UPDATE_ENTITY
 from homeassistant.components.sensor import (
     ATTR_STATE_CLASS,
@@ -32,12 +34,17 @@ from pytest_homeassistant.common import (
     mock_restore_cache_with_extra_data,
 )
 
-from custom_components.smb_backup.client import CannotConnect, SMBBackupError
+from custom_components.smb_backup.client import (
+    CannotConnect,
+    SMBBackupClient,
+    SMBBackupError,
+)
 from custom_components.smb_backup.const import DOMAIN, SIGNAL_HOST_REACHED
 
-from .common import ENTRY_DATA, setup_entry
+from .common import BACKUP, ENTRY_DATA, setup_entry
 
-ENTITY_ID = "sensor.test_storage_free_space"
+FREE_SPACE = "sensor.test_storage_free_space"
+LATEST_BACKUP = "sensor.test_storage_latest_backup"
 GIB = 1024**3
 
 
@@ -58,7 +65,21 @@ async def signal_host_reached(hass: HomeAssistant, entry: MockConfigEntry) -> No
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
-def get_state(hass: HomeAssistant, entity_id: str = ENTITY_ID) -> State:
+async def read_backups(
+    hass: HomeAssistant, entry: MockConfigEntry, *dates: str | None
+) -> None:
+    """Read the list while the share contains backups with the given dates."""
+    files = {
+        f"file{number}": json.dumps({**BACKUP.as_dict(), "date": date}).encode()
+        for number, date in enumerate(dates)
+    }
+    agent = async_get_manager(hass).backup_agents[f"{DOMAIN}.{entry.entry_id}"]
+    with patch.object(SMBBackupClient, "read_metadata", return_value=files):
+        await agent.async_list_backups()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+
+def get_state(hass: HomeAssistant, entity_id: str = FREE_SPACE) -> State:
     """Return the state of a sensor, which must exist."""
     state = hass.states.get(entity_id)
     assert state is not None
@@ -102,7 +123,7 @@ async def test_value_can_be_updated_with_an_action(
     await hass.services.async_call(
         HOMEASSISTANT_DOMAIN,
         SERVICE_UPDATE_ENTITY,
-        {ATTR_ENTITY_ID: ENTITY_ID},
+        {ATTR_ENTITY_ID: FREE_SPACE},
         blocking=True,
     )
 
@@ -149,7 +170,7 @@ async def test_value_survives_a_restart(
         hass,
         [
             (
-                State(ENTITY_ID, "5"),
+                State(FREE_SPACE, "5"),
                 {
                     "native_value": 5 * GIB,
                     "native_unit_of_measurement": UnitOfInformation.BYTES,
@@ -171,7 +192,7 @@ async def test_sensor_belongs_to_a_device(
     """The device is named after the entry and does not depend on its title."""
     entry = await setup_sensor(hass)
 
-    entity = entity_registry.async_get(ENTITY_ID)
+    entity = entity_registry.async_get(FREE_SPACE)
     assert entity is not None
     assert entity.unique_id == f"{entry.entry_id}_free_space"
     assert entity.entity_category is EntityCategory.DIAGNOSTIC
@@ -182,6 +203,59 @@ async def test_sensor_belongs_to_a_device(
     assert device.identifiers == {(DOMAIN, entry.entry_id)}
     assert device.name == "Test storage"
     assert device.entry_type is dr.DeviceEntryType.SERVICE
+
+
+@pytest.mark.usefixtures("setup_backup")
+@pytest.mark.parametrize(
+    ("dates", "expected"),
+    [
+        pytest.param([], STATE_UNKNOWN, id="no-backups"),
+        pytest.param(
+            # The first one is later, although its text is smaller
+            ["2026-12-27T01:00:00-05:00", "2026-12-27T03:00:00+01:00"],
+            "2026-12-27T06:00:00+00:00",
+            id="different-time-zones",
+        ),
+        pytest.param(
+            [
+                "2026-12-27T03:00:00+01:00",
+                "2026-13-01T03:00:00+01:00",
+                "0001-01-01T00:00:00+14:00",
+                "broken",
+                None,
+            ],
+            "2026-12-27T02:00:00+00:00",
+            id="invalid-dates-are-ignored",
+        ),
+        pytest.param(["broken"], STATE_UNKNOWN, id="only-invalid-dates"),
+    ],
+)
+async def test_latest_backup_is_shown(
+    hass: HomeAssistant, dates: list[str | None], expected: str
+) -> None:
+    """The date is updated together with the list of backups."""
+    entry = await setup_sensor(hass)
+    state = get_state(hass, LATEST_BACKUP)
+    assert state.state == STATE_UNKNOWN
+    assert state.attributes[ATTR_DEVICE_CLASS] == SensorDeviceClass.TIMESTAMP
+
+    await read_backups(hass, entry, *dates)
+
+    assert get_state(hass, LATEST_BACKUP).state == expected
+
+
+@pytest.mark.usefixtures("setup_backup")
+async def test_latest_backup_is_known_after_a_restart(
+    hass: HomeAssistant, mock_free_space: MagicMock
+) -> None:
+    """The date comes from the cached list, the host may be off."""
+    entry = await setup_sensor(hass)
+    await read_backups(hass, entry, BACKUP.date)
+    mock_free_space.side_effect = CannotConnect("Off")
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+
+    assert get_state(hass, LATEST_BACKUP).state == "2026-12-27T02:00:00+00:00"
 
 
 async def test_sensor_is_unloaded_with_the_entry(
