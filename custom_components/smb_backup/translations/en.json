@@ -25,11 +25,23 @@
     "unknown": {
       "message": "Unexpected error: {error}"
     },
-    "wake_failed": {
-      "message": "The host could not be woken up. {reason}"
+    "wake_failed_delete": {
+      "message": "The backup was not deleted because the host could not be woken up. {reason}"
     },
-    "wake_pending": {
-      "message": "The host is being woken up. This can take a few minutes."
+    "wake_failed_download": {
+      "message": "The backup was not downloaded because the host could not be woken up. {reason}"
+    },
+    "wake_failed_upload": {
+      "message": "The backup was not uploaded because the host could not be woken up. {reason}"
+    },
+    "wake_pending_delete": {
+      "message": "The host is being woken up to delete a backup. This can take a few minutes."
+    },
+    "wake_pending_download": {
+      "message": "The host is being woken up to download a backup. This can take a few minutes."
+    },
+    "wake_pending_upload": {
+      "message": "The host is being woken up to upload a backup. This can take a few minutes."
     }
   },
   "config": {

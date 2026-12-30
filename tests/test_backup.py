@@ -257,7 +257,7 @@ async def test_only_rejected_login_asks_for_new_credentials(
     await hass.async_block_till_done()
 
     in_progress = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
-    assert [flow["step_id"] for flow in in_progress] == flows
+    assert [flow.get("step_id") for flow in in_progress] == flows
 
 
 @pytest.mark.usefixtures("mock_check")

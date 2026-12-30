@@ -33,7 +33,7 @@ from homeassistant.util.async_iterator import (
 from . import SMBBackupConfigEntry
 from .client import CannotConnect, InvalidAuth, SMBBackupError
 from .const import DATA_BACKUP_AGENT_LISTENERS, DOMAIN, LOGGER, SIGNAL_HOST_REACHED
-from .notifications import WakeNotification
+from .notifications import WakeAction, WakeNotification
 from .streams import ProgressReader, async_stream_from_thread
 
 
@@ -107,7 +107,7 @@ class SMBBackupAgent(BackupAgent):
     ) -> AsyncIterator[bytes]:
         """Download a backup file from SMB."""
         with self._translate_errors():
-            await self._async_wake_and_notify()
+            await self._async_wake_and_notify(WakeAction.DOWNLOAD)
             name, _ = find_backup(await self._async_read_backups(), backup_id)
         return self._async_stream_file(f"{name}.tar")
 
@@ -125,7 +125,7 @@ class SMBBackupAgent(BackupAgent):
         name = get_file_name(backup)
 
         with self._translate_errors():
-            await self._async_wake_and_notify()
+            await self._async_wake_and_notify(WakeAction.UPLOAD)
             LOGGER.debug(
                 "%s: Uploading %s.tar (%d bytes)", self.name, name, backup.size
             )
@@ -368,7 +368,7 @@ class SMBBackupAgent(BackupAgent):
         data = self._entry.runtime_data
 
         with self._translate_errors():
-            await self._async_wake_and_notify()
+            await self._async_wake_and_notify(WakeAction.DELETE)
             name, _ = find_backup(await self._async_read_backups(), backup_id)
 
         async with self._lock:
@@ -386,11 +386,11 @@ class SMBBackupAgent(BackupAgent):
 
     # region Shared helpers
 
-    async def _async_wake_and_notify(self) -> None:
+    async def _async_wake_and_notify(self, action: WakeAction) -> None:
         """Wake the host if necessary, show a notification until it is ready."""
         data = self._entry.runtime_data
 
-        notification = WakeNotification(self._hass, self._entry)
+        notification = WakeNotification(self._hass, self._entry, action)
         notification.async_dismiss_failed()
         try:
             await data.waker.async_ensure_ready(on_wake=notification.async_show_pending)

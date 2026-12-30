@@ -18,18 +18,29 @@ class WakeState(StrEnum):
     FAILED = "failed"
 
 
+class WakeAction(StrEnum):
+    """Actions that need the host to be awake."""
+
+    UPLOAD = "upload"
+    DOWNLOAD = "download"
+    DELETE = "delete"
+
+
 class WakeNotification:
-    """Tell the user that the host is being woken up."""
+    """Tell the user that the host is being woken up for an action."""
 
     def __init__(
         self,
         hass: HomeAssistant,
         entry: SMBBackupConfigEntry,
+        action: WakeAction,
     ) -> None:
         """Prepare the notification, nothing is shown yet."""
         self._hass = hass
         self._entry = entry
-        self._id = f"{DOMAIN}_{entry.entry_id}"
+        self._action = action
+        # Each action has its own ID, so it does not replace the failure of another one
+        self._id = f"{DOMAIN}_{entry.entry_id}_{action}"
         self._pending_shown = False
 
     async def async_show_pending(self) -> None:
@@ -71,7 +82,7 @@ class WakeNotification:
             self._hass,
             await async_get_text(
                 self._hass,
-                f"exceptions.wake_{state}.message",
+                f"exceptions.wake_{state}_{self._action}.message",
                 **placeholders,
             ),
             f"SMB Backup: {self._entry.title}",
