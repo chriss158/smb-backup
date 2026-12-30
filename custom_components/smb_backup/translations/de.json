@@ -13,12 +13,6 @@
     "cannot_connect": {
       "message": "Host nicht erreichbar: {error}"
     },
-    "delete_failed": {
-      "message": "Das Backup „{name}“ vom {date:%d.%m.%Y um %H:%M} Uhr konnte nicht gelöscht werden. {reason}"
-    },
-    "delete_pending": {
-      "message": "Der Host wurde geweckt. Das Backup „{name}“ vom {date:%d.%m.%Y um %H:%M} Uhr wird automatisch gelöscht, sobald der Host erreichbar ist."
-    },
     "invalid_auth": {
       "message": "Benutzername oder Passwort ist falsch."
     },
@@ -27,6 +21,12 @@
     },
     "unknown": {
       "message": "Unerwarteter Fehler: {error}"
+    },
+    "wake_failed": {
+      "message": "Der Host konnte nicht geweckt werden. {reason}"
+    },
+    "wake_pending": {
+      "message": "Der Host wurde geweckt. Das kann ein paar Minuten dauern."
     }
   },
   "config": {
@@ -35,7 +35,7 @@
     },
     "error": {
       "access_denied": "Kein Schreibzugriff auf die Freigabe oder den Ordner.",
-      "cannot_connect": "Host nicht erreichbar. Prüfe, ob er läuft.",
+      "cannot_connect": "Host nicht erreichbar. Ist er eingeschaltet?",
       "invalid_auth": "Benutzername oder Passwort ist falsch.",
       "invalid_broadcast_address": "Ungültige Broadcast-Adresse. Beispiel: 192.168.1.255",
       "invalid_mac": "Ungültige MAC-Adresse. Beispiel: aa:bb:cc:dd:ee:ff",

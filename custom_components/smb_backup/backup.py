@@ -33,7 +33,7 @@ from homeassistant.util.async_iterator import (
 from . import SMBBackupConfigEntry
 from .client import CannotConnect, InvalidAuth, SMBBackupError
 from .const import DATA_BACKUP_AGENT_LISTENERS, DOMAIN, LOGGER, SIGNAL_HOST_REACHED
-from .notifications import DeleteNotification
+from .notifications import WakeNotification
 from .streams import ProgressReader, async_stream_from_thread
 
 
@@ -106,7 +106,9 @@ class SMBBackupAgent(BackupAgent):
         **kwargs: Any,
     ) -> AsyncIterator[bytes]:
         """Download a backup file from SMB."""
-        name = await self._async_wake_and_find(backup_id)
+        with self._translate_errors():
+            await self._async_wake_and_notify()
+            name, _ = find_backup(await self._async_read_backups(), backup_id)
         return self._async_stream_file(f"{name}.tar")
 
     @override
@@ -123,7 +125,7 @@ class SMBBackupAgent(BackupAgent):
         name = get_file_name(backup)
 
         with self._translate_errors():
-            await data.waker.async_ensure_ready()
+            await self._async_wake_and_notify()
             LOGGER.debug(
                 "%s: Uploading %s.tar (%d bytes)", self.name, name, backup.size
             )
@@ -165,13 +167,9 @@ class SMBBackupAgent(BackupAgent):
                 return
 
         name, backup = find_backup(data.cache.backups, backup_id)
+
         LOGGER.debug("%s: Host is off, deleting %s in the background", self.name, name)
-        data.pending_deletions.add(backup_id)
-        self._entry.async_create_background_task(
-            self._hass,
-            self._async_delete_and_notify(backup),
-            "smb_backup delete",
-        )
+        self._async_delete_in_background(backup)
 
     @override
     async def async_list_backups(self, **kwargs: Any) -> list[AgentBackup]:
@@ -334,35 +332,41 @@ class SMBBackupAgent(BackupAgent):
 
     # region Delete
 
-    async def _async_delete_and_notify(self, backup: AgentBackup) -> None:
-        """Delete a backup and notify the user, list it again on failure."""
+    @callback
+    def _async_delete_in_background(self, backup: AgentBackup) -> None:
+        """Hide a backup and start deleting it, list it again on failure."""
         data = self._entry.runtime_data
 
-        notification = DeleteNotification(self._hass, self._entry, backup)
+        async def delete() -> None:
+            """Home Assistant does not wait for this, so errors are only logged."""
+            try:
+                await self._async_delete_from_share(backup.backup_id)
+            except BackupNotFound:
+                LOGGER.debug("%s: %s was already deleted", self.name, backup.name)
+            except BackupAgentError as exc:
+                LOGGER.warning(
+                    "%s: Could not delete %s: %s",
+                    self.name,
+                    backup.name,
+                    exc,
+                )
+            finally:
+                data.pending_deletions.discard(backup.backup_id)
 
-        try:
-            await notification.async_show_pending()
-            await self._async_delete_from_share(backup.backup_id)
-        except BackupNotFound:
-            LOGGER.debug("%s: %s was already deleted", self.name, backup.name)
-        except BackupAgentError as exc:
-            LOGGER.warning(
-                "%s: Could not delete %s: %s",
-                self.name,
-                backup.name,
-                exc,
-            )
-
-            await notification.async_show_failed(exc)
-        finally:
-            data.pending_deletions.discard(backup.backup_id)
-            notification.async_dismiss_pending()
+        data.pending_deletions.add(backup.backup_id)
+        self._entry.async_create_background_task(
+            self._hass,
+            delete(),
+            "smb_backup delete",
+        )
 
     async def _async_delete_from_share(self, backup_id: str) -> None:
         """Delete a backup from the share, wake the host if necessary."""
         data = self._entry.runtime_data
 
-        name = await self._async_wake_and_find(backup_id)
+        with self._translate_errors():
+            await self._async_wake_and_notify()
+            name, _ = find_backup(await self._async_read_backups(), backup_id)
 
         async with self._lock:
             LOGGER.debug("%s: Deleting %s", self.name, name)
@@ -379,14 +383,19 @@ class SMBBackupAgent(BackupAgent):
 
     # region Shared helpers
 
-    async def _async_wake_and_find(self, backup_id: str) -> str:
-        """Wake the host if necessary, return the file name of a backup."""
+    async def _async_wake_and_notify(self) -> None:
+        """Wake the host if necessary, show a notification until it is ready."""
         data = self._entry.runtime_data
-        with self._translate_errors():
-            await data.waker.async_ensure_ready()
 
-        name, _ = find_backup(await self._async_read_backups(), backup_id)
-        return name
+        notification = WakeNotification(self._hass, self._entry)
+        notification.async_dismiss_failed()
+        try:
+            await data.waker.async_ensure_ready(on_wake=notification.async_show_pending)
+        except SMBBackupError as exc:
+            await notification.async_show_failed(exc)
+            raise
+        finally:
+            notification.async_dismiss_pending()
 
     @callback
     def _async_signal_host_reached(self) -> None:

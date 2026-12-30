@@ -1,7 +1,9 @@
 """Helpers used by several tests."""
 
+import logging
 from typing import Any
 
+import pytest
 import smbclient
 from homeassistant.components.backup import AgentBackup
 from homeassistant.const import (
@@ -38,6 +40,16 @@ BACKUP = AgentBackup(
     protected=False,
     size=CHUNK_SIZE * 3,
 )
+
+
+def get_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Return the warnings and errors that the integration has logged."""
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("custom_components.smb_backup")
+        and record.levelno >= logging.WARNING
+    ]
 
 
 async def setup_entry(

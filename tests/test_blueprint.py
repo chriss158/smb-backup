@@ -18,7 +18,7 @@ from .common import ENTRY_DATA, setup_entry
 BLUEPRINT = Path(__file__).parent.parent / "blueprints" / "low_free_space.yaml"
 GIB = 1024**3
 TITLE = "Backup share is almost full"
-MESSAGE = r"\\nas\backup: only 15.5 GiB left."
+MESSAGE = "nas/backup: only 15.5 GiB left."
 
 
 @pytest.fixture(autouse=True)
@@ -38,7 +38,7 @@ async def run_automation(
 ) -> None:
     """Create an automation from the blueprint, then report values in GiB."""
     mock_free_space.return_value = 30 * GIB
-    entry = await setup_entry(hass, ENTRY_DATA, title=r"\\nas\backup")
+    entry = await setup_entry(hass, ENTRY_DATA, title="nas/backup")
     await hass.async_block_till_done(wait_background_tasks=True)
     sensors = ["sensor.nas_backup_free_space"]
     blueprint = {"path": BLUEPRINT.name, "input": {"sensors": sensors, **inputs}}
@@ -103,7 +103,7 @@ async def test_manual_run(hass: HomeAssistant, mock_free_space: MagicMock) -> No
     await hass.async_block_till_done()
 
     assert [call.data["message"] for call in calls] == [
-        r"\\nas\backup: only 30.0 GiB left."
+        "nas/backup: only 30.0 GiB left."
     ]
 
 
@@ -117,5 +117,5 @@ async def test_additional_actions(
 
     await run_automation(hass, mock_free_space, [15.5], actions=[action])
 
-    assert [call.data["text"] for call in calls] == [r"\\nas\backup 15.5 GiB"]
+    assert [call.data["text"] for call in calls] == ["nas/backup 15.5 GiB"]
     assert len(persistent) == 1

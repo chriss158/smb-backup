@@ -66,12 +66,14 @@ def test_send_magic_packet_uses_broadcast_by_default() -> None:
 
 
 async def test_running_host_is_not_woken(mock_send: MagicMock) -> None:
-    """Nothing is sent if the host is already ready."""
+    """Nothing is sent or announced if the host is already ready."""
     waker = HostWaker("NAS", AsyncMock(), MAC)
+    on_wake = AsyncMock()
 
-    await waker.async_ensure_ready()
+    await waker.async_ensure_ready(on_wake)
 
     mock_send.assert_not_called()
+    on_wake.assert_not_called()
 
 
 @pytest.mark.usefixtures("mock_send")
@@ -82,9 +84,8 @@ async def test_wake_is_logged_without_mac(caplog: pytest.LogCaptureFixture) -> N
 
     await HostWaker("NAS", check, MAC, interval=0).async_ensure_ready()
 
-    assert "NAS: Host is not reachable, waking it: Off" in caplog.text
+    assert "Off" in caplog.text
     assert "Booting" in caplog.text
-    assert "NAS: Host is ready after" in caplog.text
     assert MAC not in caplog.text
 
 
@@ -97,6 +98,20 @@ async def test_wake_waits_until_share_is_available(mock_send: MagicMock) -> None
 
     assert check.await_count == 4
     mock_send.assert_called_once_with(MAC, "192.0.2.255")
+
+
+async def test_on_wake_is_called_before_the_host_is_woken(
+    mock_send: MagicMock,
+) -> None:
+    """The caller can tell the user about it before the long wait starts."""
+    calls = MagicMock()
+    mock_send.side_effect = calls.send
+    check = AsyncMock(side_effect=[CannotConnect, CannotConnect, None])
+    waker = HostWaker("NAS", check, MAC, interval=0)
+
+    await waker.async_ensure_ready(AsyncMock(side_effect=calls.on_wake))
+
+    assert [name for name, _, _ in calls.mock_calls] == ["on_wake", "send"]
 
 
 async def test_packet_is_sent_again_after_a_while(mock_send: MagicMock) -> None:
@@ -113,12 +128,14 @@ async def test_without_mac_the_error_is_reported(mock_send: MagicMock) -> None:
     """Without a MAC address the host is never woken, the reason is reported."""
     check = AsyncMock(side_effect=CannotConnect("Connection refused"))
     waker = HostWaker("NAS", check, None)
+    on_wake = AsyncMock()
 
     with pytest.raises(CannotConnect, match="Connection refused"):
-        await waker.async_ensure_ready()
+        await waker.async_ensure_ready(on_wake)
 
     check.assert_awaited_once()
     mock_send.assert_not_called()
+    on_wake.assert_not_called()
 
 
 @pytest.mark.usefixtures("mock_send")

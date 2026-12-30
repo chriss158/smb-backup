@@ -6,7 +6,6 @@ SMB Backup only transfers the finished backups to and from the share, shows them
 
 - [When the host is woken up](#when-the-host-is-woken-up)
 - [Viewing backups while the host is off](#viewing-backups-while-the-host-is-off)
-- [Deleting while the host is off](#deleting-while-the-host-is-off)
 - [The free space sensor](#the-free-space-sensor)
 - [Files on the share](#files-on-the-share)
 - [Changing the settings](#changing-the-settings)
@@ -15,6 +14,10 @@ SMB Backup only transfers the finished backups to and from the share, shows them
 
 The host is woken up to store, download, restore, or delete a backup. This includes old backups that Home Assistant deletes automatically. The integration then waits up to 5 minutes until the share is available, so a download or a restore can take a few minutes to start.
 
+A notification is shown until the host is ready. If it cannot be reached, another notification shows the reason. Without a MAC address, the host is never woken up, and Home Assistant shows an error if it is off.
+
+A backup that you delete while the host is off disappears immediately, but its files are deleted once the host is ready. If this fails or Home Assistant is restarted before that, the backup appears again. In this case, delete it again.
+
 The host is not shut down afterwards. Use the power settings of the host for that.
 
 ## Viewing backups while the host is off
@@ -22,14 +25,6 @@ The host is not shut down afterwards. Use the power settings of the host for tha
 Home Assistant remembers which backups are on the share, so the **Backups** page also shows them while the host is off.
 
 If you add or delete files directly on the share, the page may still show the old state. Open it again while the host is running to see the changes.
-
-## Deleting while the host is off
-
-With Wake-on-LAN, the backup disappears from Home Assistant immediately. The host is woken up, and the files on the share are deleted as soon as it is reachable. A notification is shown until then.
-
-If this fails, a notification shows the reason, and the backup is visible in Home Assistant again. It also comes back if Home Assistant is restarted before the files are deleted. In both cases, delete it again.
-
-Without a MAC address, the host cannot be woken up. Home Assistant then shows an error, and the backup is not deleted.
 
 ## The free space sensor
 

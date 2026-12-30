@@ -33,24 +33,21 @@ SECTIONS = {
     SECTION_ADVANCED: (CONF_PORT,),
 }
 
-REAUTH_SCHEMA = probatio.Schema(
-    {
-        probatio.Required(CONF_USERNAME): str,
-        probatio.Required(CONF_PASSWORD): TextSelector(
-            config=TextSelectorConfig(type=TextSelectorType.PASSWORD)
-        ),
-    }
-)
+CREDENTIALS = {
+    probatio.Required(CONF_USERNAME): str,
+    probatio.Required(CONF_PASSWORD): TextSelector(
+        config=TextSelectorConfig(type=TextSelectorType.PASSWORD)
+    ),
+}
+
+REAUTH_SCHEMA = probatio.Schema(CREDENTIALS)
 
 DATA_SCHEMA = probatio.Schema(
     {
         probatio.Required(CONF_HOST): str,
         probatio.Required(CONF_SHARE): str,
         probatio.Optional(CONF_FOLDER, default=""): str,
-        probatio.Required(CONF_USERNAME): str,
-        probatio.Required(CONF_PASSWORD): TextSelector(
-            config=TextSelectorConfig(type=TextSelectorType.PASSWORD)
-        ),
+        **CREDENTIALS,
         probatio.Required(SECTION_WAKE_ON_LAN): section(
             probatio.Schema(
                 {

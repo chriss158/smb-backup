@@ -7,7 +7,7 @@ import os
 import threading
 from collections.abc import AsyncGenerator, AsyncIterator, Generator
 from dataclasses import replace
-from unittest.mock import AsyncMock, MagicMock, call, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, call, patch
 
 import pytest
 import smbclient
@@ -47,7 +47,7 @@ from custom_components.smb_backup.const import (
 )
 from custom_components.smb_backup.wol import HostWaker
 
-from .common import BACKUP, ENTRY_DATA, read_files, setup_entry
+from .common import BACKUP, ENTRY_DATA, get_warnings, read_files, setup_entry
 
 pytestmark = pytest.mark.usefixtures("setup_backup")
 
@@ -59,6 +59,11 @@ async def live_folder(
     """Finish refreshing the list before the folder is deleted."""
     yield live_folder
     await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def wait_forever(on_wake: object) -> None:
+    """Replace waking a host that never gets ready."""
+    await asyncio.Event().wait()
 
 
 def get_agents(hass: HomeAssistant) -> dict[str, str]:
@@ -120,6 +125,15 @@ async def stream(*chunks: bytes) -> AsyncIterator[bytes]:
         yield chunk
 
 
+async def upload(agent: BackupAgent, content: bytes) -> None:
+    """Upload a backup, the progress does not matter."""
+    await agent.async_upload_backup(
+        open_stream=AsyncMock(return_value=stream(content)),
+        backup=BACKUP,
+        on_progress=MagicMock(),
+    )
+
+
 async def test_agent_appears_and_disappears(hass: HomeAssistant) -> None:
     """The manager is notified when an entry is loaded or unloaded."""
     assert get_agents(hass) == {}
@@ -165,11 +179,7 @@ async def test_upload_writes_metadata_last(
     """The archive comes first and the names are valid on SMB shares."""
     agent = await setup_agent(hass)
 
-    await agent.async_upload_backup(
-        open_stream=AsyncMock(return_value=stream(b"data")),
-        backup=BACKUP,
-        on_progress=MagicMock(),
-    )
+    await upload(agent, b"data")
 
     archive, metadata = [call.args[0] for call in mock_upload.call_args_list]
     assert archive.endswith(".tar")
@@ -186,31 +196,27 @@ async def test_upload_error_is_translated(
     mock_upload.side_effect = AccessDenied("No write access")
 
     with pytest.raises(BackupAgentError) as exc_info:
-        await agent.async_upload_backup(
-            open_stream=AsyncMock(return_value=stream(b"data")),
-            backup=BACKUP,
-            on_progress=MagicMock(),
-        )
+        await upload(agent, b"data")
 
     assert exc_info.value.translation_key == "access_denied"
     mock_upload.assert_called_once()
 
 
 @pytest.mark.parametrize(
-    ("error", "message"),
+    ("error", "key"),
     [
-        (CannotConnect("Details"), "Host not reachable: Details"),
-        (InvalidAuth("Details"), "Wrong username or password"),
-        (PathNotFound("Details"), "Share, folder, or file not found"),
-        (AccessDenied("Details"), "No access to the share or folder"),
-        (SMBBackupError("Details"), "Unexpected error: Details"),
+        (CannotConnect("Details"), "cannot_connect"),
+        (InvalidAuth("Details"), "invalid_auth"),
+        (PathNotFound("Details"), "path_not_found"),
+        (AccessDenied("Details"), "access_denied"),
+        (SMBBackupError("Details"), "unknown"),
     ],
 )
 async def test_errors_have_readable_messages(
     hass: HomeAssistant,
     caplog: pytest.LogCaptureFixture,
     error: SMBBackupError,
-    message: str,
+    key: str,
 ) -> None:
     """The user sees a clear message, the details are always in the log."""
     agent = await setup_agent(hass)
@@ -221,8 +227,10 @@ async def test_errors_have_readable_messages(
     ):
         await agent.async_list_backups()
 
-    assert str(exc_info.value) == message
-    assert f"{type(error).__name__} to Home Assistant: Details" in caplog.text
+    assert exc_info.value.translation_key == key
+    # Without a translation, Home Assistant only shows the key
+    assert str(exc_info.value) != key
+    assert "Details" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -265,14 +273,10 @@ async def test_failed_metadata_removes_archive(
         patch.object(SMBBackupClient, "delete", side_effect=delete_error) as delete,
         pytest.raises(BackupAgentError, match="Connection lost"),
     ):
-        await agent.async_upload_backup(
-            open_stream=AsyncMock(return_value=stream(b"data")),
-            backup=BACKUP,
-            on_progress=MagicMock(),
-        )
+        await upload(agent, b"data")
 
     delete.assert_called_once_with(mock_upload.call_args_list[0].args[0])
-    assert ("delete it manually" in caplog.text) is (delete_error is not None)
+    assert bool(get_warnings(caplog)) is bool(delete_error)
 
 
 async def test_upload_without_host(
@@ -417,16 +421,10 @@ async def test_refresh_during_upload_keeps_the_new_backup(hass: HomeAssistant) -
     with patch.object(SMBBackupClient, "read_metadata", read_metadata):
         assert await agent.async_list_backups() == []
         await hass.async_add_executor_job(started.wait, 5)
-        upload = hass.async_create_task(
-            agent.async_upload_backup(
-                open_stream=AsyncMock(return_value=stream(b"data")),
-                backup=BACKUP,
-                on_progress=MagicMock(),
-            )
-        )
-        await asyncio.wait([upload], timeout=0.2)
+        task = hass.async_create_task(upload(agent, b"data"))
+        await asyncio.wait([task], timeout=0.2)
         answer.set()
-        await upload
+        await task
         await hass.async_block_till_done(wait_background_tasks=True)
 
     with patch.object(
@@ -450,7 +448,7 @@ async def test_failed_refresh_is_logged(
         assert await agent.async_list_backups() == []
         await hass.async_block_till_done(wait_background_tasks=True)
 
-    assert "Could not update the backup list: No access" in caplog.text
+    assert len(get_warnings(caplog)) == 1
 
 
 async def test_live_cache_follows_upload_and_delete(
@@ -463,11 +461,7 @@ async def test_live_cache_follows_upload_and_delete(
     )
     assert await agent.async_list_backups() == []
 
-    await agent.async_upload_backup(
-        open_stream=AsyncMock(return_value=stream(b"data")),
-        backup=BACKUP,
-        on_progress=MagicMock(),
-    )
+    await upload(agent, b"data")
     with offline:
         assert await agent.async_list_backups() == [BACKUP]
 
@@ -484,11 +478,7 @@ async def test_upload_signals_that_the_host_was_reached(
     agent = await setup_agent(hass)
     signals = record_signals(hass, agent, mock_upload)
 
-    await agent.async_upload_backup(
-        open_stream=AsyncMock(return_value=stream(b"data")),
-        backup=BACKUP,
-        on_progress=MagicMock(),
-    )
+    await upload(agent, b"data")
 
     assert signals == [2]
 
@@ -546,7 +536,8 @@ async def test_invalid_metadata_is_ignored(
     with patch.object(SMBBackupClient, "read_metadata", return_value=files):
         assert await agent.async_list_backups() == [BACKUP]
 
-    assert "Ignoring invalid metadata file damaged.json" in caplog.text
+    (warning,) = get_warnings(caplog)
+    assert "damaged.json" in warning
 
 
 async def test_delete_wakes_the_host_first(hass: HomeAssistant) -> None:
@@ -564,7 +555,7 @@ async def test_delete_wakes_the_host_first(hass: HomeAssistant) -> None:
         await agent.async_delete_backup(BACKUP.backup_id)
 
     assert calls.mock_calls == [
-        call.wake(),
+        call.wake(on_wake=ANY),
         call.read_metadata(),
         call.delete("Some_file_name.tar"),
         call.delete("Some_file_name.json"),
@@ -600,7 +591,7 @@ async def test_delete_without_mac_reports_that_the_host_is_off(
         assert await agent.async_list_backups() == [BACKUP]
         mock_check.side_effect = CannotConnect("Off")
 
-        with pytest.raises(BackupAgentError, match="Host not reachable: Off"):
+        with pytest.raises(BackupAgentError, match="Off"):
             await agent.async_delete_backup(BACKUP.backup_id)
 
         assert await agent.async_list_backups() == [BACKUP]
@@ -648,7 +639,7 @@ async def test_delete_continues_in_the_background(
     awake = asyncio.Event()
     finish = AsyncMock(side_effect=error)
 
-    async def wake() -> None:
+    async def wake(on_wake: object) -> None:
         """Wait until the test wakes the host."""
         await awake.wait()
         await finish()
@@ -668,7 +659,7 @@ async def test_delete_continues_in_the_background(
 
     assert mock_delete.call_count == deleted_files
     assert await sleeping_agent.async_list_backups() == remaining
-    assert ("Could not delete" in caplog.text) is bool(error)
+    assert bool(get_warnings(caplog)) is bool(error)
 
 
 async def test_backup_that_is_already_deleted_is_not_a_failure(
@@ -685,7 +676,7 @@ async def test_backup_that_is_already_deleted_is_not_a_failure(
         await sleeping_agent.async_delete_backup(BACKUP.backup_id)
         await hass.async_block_till_done(wait_background_tasks=True)
 
-    assert "Could not delete" not in caplog.text
+    assert get_warnings(caplog) == []
     assert await sleeping_agent.async_list_backups() == []
     mock_delete.assert_not_called()
 
@@ -703,7 +694,7 @@ async def test_backup_comes_back_if_the_host_is_lost_after_waking(
         await sleeping_agent.async_delete_backup(BACKUP.backup_id)
         await hass.async_block_till_done(wait_background_tasks=True)
 
-    assert "Could not delete" in caplog.text
+    assert len(get_warnings(caplog)) == 1
     assert await sleeping_agent.async_list_backups() == [BACKUP]
 
 
@@ -712,9 +703,7 @@ async def test_backup_comes_back_after_reloading(
 ) -> None:
     """A deletion that is interrupted by a reload does not hide the backup."""
     (entry,) = hass.config_entries.async_entries(DOMAIN)
-    with patch.object(
-        HostWaker, "async_ensure_ready", side_effect=asyncio.Event().wait
-    ):
+    with patch.object(HostWaker, "async_ensure_ready", side_effect=wait_forever):
         await sleeping_agent.async_delete_backup(BACKUP.backup_id)
         assert await hass.config_entries.async_reload(entry.entry_id)
 
@@ -726,24 +715,17 @@ async def test_backup_comes_back_after_reloading(
 async def test_backup_comes_back_after_an_unexpected_error(
     hass: HomeAssistant, sleeping_agent: BackupAgent, mock_delete: MagicMock
 ) -> None:
-    """Metadata with an invalid date does not hide the backup forever."""
-    backup = replace(BACKUP, date="invalid")
-    files = {"file": json.dumps(backup.as_dict()).encode()}
+    """A bug does not hide the backup forever."""
+    mock_delete.side_effect = RuntimeError("Unexpected")
     # The error is expected, otherwise it would fail the test
     hass.loop.set_exception_handler(lambda *_: None)
 
-    with (
-        patch.object(SMBBackupClient, "read_metadata", return_value=files),
-        patch.object(HostWaker, "async_ensure_ready"),
-    ):
-        await sleeping_agent.async_list_backups()
+    with patch.object(HostWaker, "async_ensure_ready"):
+        await sleeping_agent.async_delete_backup(BACKUP.backup_id)
         await hass.async_block_till_done(wait_background_tasks=True)
 
-        await sleeping_agent.async_delete_backup(backup.backup_id)
-        await hass.async_block_till_done(wait_background_tasks=True)
-
-        assert await sleeping_agent.async_list_backups() == [backup]
-    mock_delete.assert_not_called()
+    mock_delete.assert_called_once()
+    assert await sleeping_agent.async_list_backups() == [BACKUP]
 
 
 async def test_waiting_deletions_stay_hidden_after_a_refresh(
@@ -757,9 +739,7 @@ async def test_waiting_deletions_stay_hidden_after_a_refresh(
         callback(lambda: refreshed.set()),
     )
 
-    with patch.object(
-        HostWaker, "async_ensure_ready", side_effect=asyncio.Event().wait
-    ):
+    with patch.object(HostWaker, "async_ensure_ready", side_effect=wait_forever):
         await sleeping_agent.async_delete_backup(BACKUP.backup_id)
         assert await sleeping_agent.async_list_backups() == []
         async with asyncio.timeout(5):
@@ -770,7 +750,7 @@ async def test_waiting_deletions_stay_hidden_after_a_refresh(
 async def test_delete_waits_if_the_host_is_running(
     sleeping_agent: BackupAgent, mock_check: MagicMock, mock_delete: MagicMock
 ) -> None:
-    """Errors are reported to Home Assistant if the host does not need to be woken."""
+    """Home Assistant gets the error, and the backup stays listed."""
     mock_check.side_effect = None
     mock_delete.side_effect = AccessDenied("Read-only")
 
@@ -778,25 +758,9 @@ async def test_delete_waits_if_the_host_is_running(
         await sleeping_agent.async_delete_backup(BACKUP.backup_id)
 
     assert exc_info.value.translation_key == "access_denied"
-
-
-@pytest.mark.usefixtures("mock_check")
-async def test_failed_delete_keeps_metadata(hass: HomeAssistant) -> None:
-    """The backup stays listed if its archive cannot be deleted."""
-    agent = await setup_agent(hass)
-    files = {"Some_file_name": json.dumps(BACKUP.as_dict()).encode()}
-
-    with (
-        patch.object(SMBBackupClient, "read_metadata", return_value=files),
-        patch.object(
-            SMBBackupClient, "delete", side_effect=AccessDenied("No write access")
-        ) as delete,
-        pytest.raises(BackupAgentError) as exc_info,
-    ):
-        await agent.async_delete_backup(BACKUP.backup_id)
-
-    assert exc_info.value.translation_key == "access_denied"
-    delete.assert_called_once_with("Some_file_name.tar")
+    # The metadata is kept if the archive cannot be deleted
+    mock_delete.assert_called_once_with("file.tar")
+    assert await sleeping_agent.async_list_backups() == [BACKUP]
 
 
 async def test_live_concurrent_deletes(
@@ -837,7 +801,7 @@ async def test_download_wakes_the_host(hass: HomeAssistant) -> None:
     ):
         await agent.async_download_backup("unknown")
 
-    assert calls.mock_calls == [call.wake(), call.read_metadata()]
+    assert calls.mock_calls == [call.wake(on_wake=ANY), call.read_metadata()]
 
 
 @pytest.mark.usefixtures("mock_check")
@@ -872,11 +836,7 @@ async def test_live_download(
     """The downloaded backup is identical and arrives in blocks."""
     agent = await setup_agent(hass, live_folder)
     data = os.urandom(size)
-    await agent.async_upload_backup(
-        open_stream=AsyncMock(return_value=stream(data)),
-        backup=BACKUP,
-        on_progress=MagicMock(),
-    )
+    await upload(agent, data)
 
     async with asyncio.timeout(10):
         download = await agent.async_download_backup(BACKUP.backup_id)
@@ -891,11 +851,7 @@ async def test_live_aborted_download(
 ) -> None:
     """The worker thread ends and releases the file if nobody reads anymore."""
     agent = await setup_agent(hass, live_folder)
-    await agent.async_upload_backup(
-        open_stream=AsyncMock(return_value=stream(b"x" * CHUNK_SIZE * 8)),
-        backup=BACKUP,
-        on_progress=MagicMock(),
-    )
+    await upload(agent, b"x" * CHUNK_SIZE * 8)
 
     download = await agent.async_download_backup(BACKUP.backup_id)
     assert isinstance(download, AsyncGenerator)

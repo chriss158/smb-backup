@@ -92,7 +92,8 @@ Import this [blueprint](https://github.com/chriss158/smb-backup/blob/main/bluepr
 ## Good to know
 
 - **The host is not shut down** after a backup. Use the power settings of the host for that.
-- **Deleting a backup** also works while the host is off. The host is woken up, and a notification is shown until the files are deleted.
+- **Waking the host** can take a few minutes. A notification is shown until it is ready.
+- **Deleting a backup** also works while the host is off. The host is woken up, and the files are deleted in the background.
 - **The schedule, encryption, and number of backups** are set in Home Assistant, not in this integration.
 - **SMB 1** and shares without a username and password are not supported.
 

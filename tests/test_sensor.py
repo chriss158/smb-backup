@@ -124,7 +124,7 @@ async def test_last_value_is_kept_if_the_query_fails(
         await signal_host_reached(hass, entry)
 
     assert float(get_state(hass).state) == 20
-    assert "Test storage: Could not read the free space: Details" in caplog.text
+    assert "Details" in caplog.text
     send.assert_not_called()
 
 

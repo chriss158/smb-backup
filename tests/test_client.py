@@ -32,7 +32,7 @@ from custom_components.smb_backup.client import (
     SMBBackupError,
 )
 
-from .common import read_files
+from .common import get_warnings, read_files
 
 CLIENT = SMBBackupClient(
     host="nas.example",
@@ -145,7 +145,9 @@ def test_leftover_partial_file_is_logged(
     ):
         CLIENT.upload("backup.tar", io.BytesIO(b"data"))
 
-    assert ("backup.tar.partial may be left on the share" in caplog.text) is logged
+    assert ["backup.tar.partial" in text for text in get_warnings(caplog)] == (
+        [True] if logged else []
+    )
 
 
 @pytest.mark.usefixtures("mock_register")

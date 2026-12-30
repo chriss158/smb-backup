@@ -64,8 +64,14 @@ class HostWaker:
         self._lock = asyncio.Lock()
         self._waking = False
 
-    async def async_ensure_ready(self) -> None:
-        """Wake the host if necessary and wait until the share is available."""
+    async def async_ensure_ready(
+        self, on_wake: Callable[[], Awaitable[None]] | None = None
+    ) -> None:
+        """Wake the host if necessary and wait until the share is available.
+
+        Args:
+            on_wake: Called before the host is woken, but not if it is already running.
+        """
         async with self._lock:
             try:
                 await self._check()
@@ -78,6 +84,8 @@ class HostWaker:
                 LOGGER.debug("%s: Host is already available", self._name)
                 return
 
+            if on_wake is not None:
+                await on_wake()
             await self._async_wake(self._mac, reason)
 
     async def async_needs_wake(self) -> bool:

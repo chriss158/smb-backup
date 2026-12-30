@@ -1,69 +1,79 @@
-"""Notifications about backups that are deleted in the background."""
+"""Notifications about waking the host."""
 
-from datetime import datetime
+from enum import StrEnum
 
 from homeassistant.components import persistent_notification
-from homeassistant.components.backup import AgentBackup, BackupAgentError
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.util import dt as dt_util
 
 from . import SMBBackupConfigEntry
+from .client import SMBBackupError
 from .const import DOMAIN
 from .texts import async_get_text
 
 
-class DeleteNotification:
-    """Tell the user what happens to a backup that is being deleted."""
+class WakeState(StrEnum):
+    """States of waking the host that the user is told about."""
+
+    PENDING = "pending"
+    FAILED = "failed"
+
+
+class WakeNotification:
+    """Tell the user that the host is being woken up."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: SMBBackupConfigEntry, backup: AgentBackup
+        self,
+        hass: HomeAssistant,
+        entry: SMBBackupConfigEntry,
     ) -> None:
         """Prepare the notification, nothing is shown yet."""
         self._hass = hass
-        self._backup = backup
-        self._title = f"SMB Backup: {entry.title}"
-        self._pending_id = f"{DOMAIN}_{entry.entry_id}_delete_{backup.backup_id}"
+        self._entry = entry
+        self._id = f"{DOMAIN}_{entry.entry_id}"
+        self._pending_shown = False
 
     async def async_show_pending(self) -> None:
-        """Tell the user that the backup is deleted once the host is awake."""
+        """Show a pending notification."""
+        self._pending_shown = True
+        await self._async_create(WakeState.PENDING)
 
-        persistent_notification.async_create(
-            self._hass,
-            await async_get_text(
-                self._hass,
-                "exceptions.delete_pending.message",
-                name=self._backup.name,
-                date=self._date,
+    async def async_show_failed(self, error: SMBBackupError) -> None:
+        """Show a failed notification with the given error."""
+        if not self._pending_shown:
+            return
+        await self._async_create(
+            WakeState.FAILED,
+            reason=await async_get_text(
+                self._hass, f"config.error.{error.translation_key}"
             ),
-            self._title,
-            self._pending_id,
-        )
-
-    async def async_show_failed(self, error: BackupAgentError) -> None:
-        """Tell the user why the backup could not be deleted."""
-
-        persistent_notification.async_create(
-            self._hass,
-            await async_get_text(
-                self._hass,
-                "exceptions.delete_failed.message",
-                name=self._backup.name,
-                date=self._date,
-                reason=await async_get_text(
-                    self._hass, f"config.error.{error.translation_key}"
-                ),
-            ),
-            self._title,
         )
 
     @callback
     def async_dismiss_pending(self) -> None:
-        """Remove the first notification, a failure stays visible."""
+        """Remove the pending notification."""
+        if not self._pending_shown:
+            return
+        self._pending_shown = False
+        self._async_dismiss(WakeState.PENDING)
 
-        persistent_notification.async_dismiss(self._hass, self._pending_id)
+    @callback
+    def async_dismiss_failed(self) -> None:
+        """Remove the failed notification."""
+        self._async_dismiss(WakeState.FAILED)
 
-    @property
-    def _date(self) -> datetime:
-        """Return the date of the backup in local time."""
-        created = dt_util.parse_datetime(self._backup.date, raise_on_error=True)
-        return dt_util.as_local(created)
+    def _async_dismiss(self, state: WakeState) -> None:
+        """Dismiss the notification with the given state."""
+        persistent_notification.async_dismiss(self._hass, f"{self._id}_{state}")
+
+    async def _async_create(self, state: WakeState, **placeholders: str) -> None:
+        """Create a notification with the given state and placeholders."""
+        persistent_notification.async_create(
+            self._hass,
+            await async_get_text(
+                self._hass,
+                f"exceptions.wake_{state}.message",
+                **placeholders,
+            ),
+            f"SMB Backup: {self._entry.title}",
+            f"{self._id}_{state}",
+        )

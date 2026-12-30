@@ -102,8 +102,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SMBBackupConfigEntry) -
         DOMAIN,
         entry.title,
     )
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    return unload_ok
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: SMBBackupConfigEntry) -> None:

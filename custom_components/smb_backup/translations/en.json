@@ -13,12 +13,6 @@
     "cannot_connect": {
       "message": "Host not reachable: {error}"
     },
-    "delete_failed": {
-      "message": "The backup “{name}” from {date:%Y-%m-%d %H:%M} could not be deleted. {reason}"
-    },
-    "delete_pending": {
-      "message": "The host was woken up. The backup “{name}” from {date:%Y-%m-%d %H:%M} will be deleted automatically as soon as the host is reachable."
-    },
     "invalid_auth": {
       "message": "Wrong username or password."
     },
@@ -27,6 +21,12 @@
     },
     "unknown": {
       "message": "Unexpected error: {error}"
+    },
+    "wake_failed": {
+      "message": "The host could not be woken up. {reason}"
+    },
+    "wake_pending": {
+      "message": "The host is being woken up. This can take a few minutes."
     }
   },
   "config": {
@@ -35,7 +35,7 @@
     },
     "error": {
       "access_denied": "No write access to the share or folder.",
-      "cannot_connect": "Host not reachable. Make sure it is running.",
+      "cannot_connect": "Host not reachable. Is it turned on?",
       "invalid_auth": "Wrong username or password.",
       "invalid_broadcast_address": "Invalid broadcast address. Example: 192.168.1.255",
       "invalid_mac": "Invalid MAC address. Example: aa:bb:cc:dd:ee:ff",

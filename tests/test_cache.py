@@ -13,7 +13,7 @@ from homeassistant.helpers.storage import Store
 from custom_components.smb_backup.cache import BackupCache
 from custom_components.smb_backup.const import DOMAIN
 
-from .common import BACKUP, ENTRY_DATA, setup_entry
+from .common import BACKUP, ENTRY_DATA, get_warnings, setup_entry
 
 
 async def test_nothing_is_known_at_first(hass: HomeAssistant) -> None:
@@ -58,7 +58,8 @@ async def test_unreadable_list_does_not_prevent_the_setup(
     await cache.async_load()
 
     assert cache.backups is None
-    assert f"Ignoring the invalid backup list in {key}" in caplog.text
+    (warning,) = get_warnings(caplog)
+    assert key in warning
 
 
 async def test_unchanged_list_is_not_written(hass: HomeAssistant) -> None:
